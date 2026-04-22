@@ -1,0 +1,100 @@
+﻿using CentralAuthApi.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace CentralAuthApi.Data
+{
+    public class AuthDbContext : DbContext
+    {
+        public AuthDbContext(DbContextOptions<AuthDbContext> options)
+            : base(options) { }
+
+        public DbSet<User> Users { get; set; }
+        public DbSet<EmployeeMaster> EmployeeMasters { get; set; } = null!;
+        public DbSet<DevDoc> DevDocs { get; set; }
+
+        public DbSet<BugReport> BugReports { get; set; }
+        public DbSet<BugComment> BugComments { get; set; }
+        public DbSet<BugAttachment> BugAttachments { get; set; }
+
+
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<BugReport>(e =>
+            {
+                e.HasKey(r => r.Id);
+                e.Property(r => r.Title).IsRequired().HasMaxLength(200);
+                e.Property(r => r.ReportedByName).IsRequired().HasMaxLength(200);
+                e.Property(r => r.AppName).HasMaxLength(100);
+                e.Property(r => r.Location).HasMaxLength(300);
+
+                e.HasMany(r => r.Comments)
+                 .WithOne(c => c.BugReport)
+                 .HasForeignKey(c => c.BugReportId)
+                 .OnDelete(DeleteBehavior.Cascade);
+
+                e.HasMany(r => r.Attachments)
+                 .WithOne(a => a.BugReport)
+                 .HasForeignKey(a => a.BugReportId)
+                 .OnDelete(DeleteBehavior.Cascade);
+
+                // Useful query indexes
+                e.HasIndex(r => r.Status);
+                e.HasIndex(r => r.Priority);
+                e.HasIndex(r => r.ReportedByUserId);
+                e.HasIndex(r => r.AssignedToUserId);
+            });
+
+            // BugComment
+            modelBuilder.Entity<BugComment>(e =>
+            {
+                e.HasKey(c => c.Id);
+                e.Property(c => c.AuthorName).IsRequired().HasMaxLength(200);
+            });
+
+            modelBuilder.Entity<User>(entity =>
+            {
+                entity.HasIndex(u => u.EmployeeId);
+                entity.Property(u => u.FullName).IsRequired(false);
+                entity.Property(u => u.Email).IsRequired(false);
+                entity.Property(u => u.Username).IsRequired(false);
+                entity.Property(u => u.PasswordHash).IsRequired(false);
+                entity.Property(u => u.Role).IsRequired(false);
+                entity.Property(u => u.RequestedRole).IsRequired(false);
+                entity.Property(u => u.OTP).IsRequired(false);
+                entity.Property(u => u.FieldName).IsRequired(false);
+                entity.Property(u => u.EmployeeId).IsRequired(false);
+            });
+
+            modelBuilder.Entity<EmployeeMaster>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.EmployeeCode).IsUnique();
+                entity.HasIndex(e => e.SourceUserId);
+                entity.Property(e => e.Username).IsRequired(false);
+                entity.Property(e => e.Credential).IsRequired(false);
+                entity.Property(e => e.FullName).IsRequired(false);
+                entity.Property(e => e.EmployeeCode).IsRequired(false);
+                entity.Property(e => e.DivisionHead).IsRequired(false);
+                entity.Property(e => e.Status).IsRequired(false);
+                entity.Property(e => e.IsRegular).IsRequired(false);
+                entity.Property(e => e.Designation).IsRequired(false);
+                entity.Property(e => e.Gender).IsRequired(false);
+                entity.Property(e => e.Doj).IsRequired(false);
+                entity.Property(e => e.Email).IsRequired(false);
+                entity.Property(e => e.Mobile).IsRequired(false);
+                entity.Property(e => e.WhatsappNumber).IsRequired(false);
+                entity.Property(e => e.EmpCompanyId).IsRequired(false);
+                entity.Property(e => e.EmpDivisionId).IsRequired(false);
+                entity.Property(e => e.EmpSubdivisionId).IsRequired(false);
+                entity.Property(e => e.GroupId).IsRequired(false);
+                entity.Property(e => e.WorkLocation).IsRequired(false);
+                entity.Property(e => e.UserPhoto).IsRequired(false);
+                entity.Property(e => e.Nationality).IsRequired(false);
+            });
+        }
+
+    }
+}

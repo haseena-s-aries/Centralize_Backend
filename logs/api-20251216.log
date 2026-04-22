@@ -1,0 +1,213 @@
+2025-12-16 11:03:30.585 +05:30 [INF] User profile is available. Using 'C:\Users\Aries_Mumbai\AppData\Local\ASP.NET\DataProtection-Keys' as key repository and Windows DPAPI to encrypt keys at rest.
+2025-12-16 11:03:30.892 +05:30 [INF] Now listening on: http://localhost:5103
+2025-12-16 11:03:31.092 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2025-12-16 11:03:31.093 +05:30 [INF] Hosting environment: Development
+2025-12-16 11:03:31.093 +05:30 [INF] Content root path: C:\Users\Aries_Mumbai\source\repos\CentralAuthApi\CentralAuthApi
+2025-12-16 11:03:31.562 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/index.html - null null
+2025-12-16 11:03:31.769 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/index.html - 200 null text/html;charset=utf-8 217.1045ms
+2025-12-16 11:03:31.773 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_vs/browserLink - null null
+2025-12-16 11:03:31.773 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - null null
+2025-12-16 11:03:31.776 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - 200 16513 application/javascript; charset=utf-8 3.8934ms
+2025-12-16 11:03:31.808 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_vs/browserLink - 200 null text/javascript; charset=UTF-8 35.8494ms
+2025-12-16 11:03:31.838 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - null null
+2025-12-16 11:03:31.853 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 15.2411ms
+2025-12-16 11:03:44.976 +05:30 [INF] Request starting HTTP/1.1 POST http://localhost:5103/auth/login - application/json 73
+2025-12-16 11:03:44.983 +05:30 [INF] CORS policy execution successful.
+2025-12-16 11:03:45.064 +05:30 [INF] Executing endpoint 'CentralAuthApi.Controllers.AuthController.Login (CentralAuthApi)'
+2025-12-16 11:03:45.113 +05:30 [INF] Executed endpoint 'CentralAuthApi.Controllers.AuthController.Login (CentralAuthApi)'
+2025-12-16 11:03:45.193 +05:30 [ERR] An unhandled exception has occurred while executing the request.
+System.InvalidOperationException: Multiple constructors accepting all given argument types have been found in type 'CentralAuthApi.Controllers.AuthController'. There should only be one applicable constructor.
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.TryFindMatchingConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfo& matchingConstructor, Nullable`1[]& parameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.FindApplicableConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfoEx[] constructors, ConstructorInfo& matchingConstructor, Nullable`1[]& matchingParameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactoryInternal(Type instanceType, Type[] argumentTypes, ParameterExpression& provider, ParameterExpression& argumentArray, Expression& factoryExpressionBody)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactory(Type instanceType, Type[] argumentTypes)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerActivatorProvider.CreateActivator(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerFactoryProvider.CreateControllerFactory(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvokerCache.GetCachedResult(ControllerContext controllerContext)
+   at Microsoft.AspNetCore.Mvc.Routing.ControllerRequestDelegateFactory.<>c__DisplayClass12_0.<CreateRequestDelegate>b__0(HttpContext context)
+   at Microsoft.AspNetCore.Routing.EndpointMiddleware.Invoke(HttpContext httpContext)
+   at Microsoft.AspNetCore.Authorization.AuthorizationMiddleware.Invoke(HttpContext context)
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Swashbuckle.AspNetCore.SwaggerUI.SwaggerUIMiddleware.Invoke(HttpContext httpContext)
+   at Swashbuckle.AspNetCore.Swagger.SwaggerMiddleware.Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+   at Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddlewareImpl.<Invoke>g__Awaited|10_0(ExceptionHandlerMiddlewareImpl middleware, HttpContext context, Task task)
+2025-12-16 11:03:45.237 +05:30 [ERR] Unhandled exception
+System.InvalidOperationException: Multiple constructors accepting all given argument types have been found in type 'CentralAuthApi.Controllers.AuthController'. There should only be one applicable constructor.
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.TryFindMatchingConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfo& matchingConstructor, Nullable`1[]& parameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.FindApplicableConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfoEx[] constructors, ConstructorInfo& matchingConstructor, Nullable`1[]& matchingParameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactoryInternal(Type instanceType, Type[] argumentTypes, ParameterExpression& provider, ParameterExpression& argumentArray, Expression& factoryExpressionBody)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactory(Type instanceType, Type[] argumentTypes)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerActivatorProvider.CreateActivator(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerFactoryProvider.CreateControllerFactory(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvokerCache.GetCachedResult(ControllerContext controllerContext)
+   at Microsoft.AspNetCore.Mvc.Routing.ControllerRequestDelegateFactory.<>c__DisplayClass12_0.<CreateRequestDelegate>b__0(HttpContext context)
+   at Microsoft.AspNetCore.Routing.EndpointMiddleware.Invoke(HttpContext httpContext)
+   at Microsoft.AspNetCore.Authorization.AuthorizationMiddleware.Invoke(HttpContext context)
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Swashbuckle.AspNetCore.SwaggerUI.SwaggerUIMiddleware.Invoke(HttpContext httpContext)
+   at Swashbuckle.AspNetCore.Swagger.SwaggerMiddleware.Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+   at Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddlewareImpl.<Invoke>g__Awaited|10_0(ExceptionHandlerMiddlewareImpl middleware, HttpContext context, Task task)
+2025-12-16 11:03:45.239 +05:30 [INF] Request finished HTTP/1.1 POST http://localhost:5103/auth/login - 500 null null 262.2155ms
+2025-12-16 11:05:08.991 +05:30 [INF] User profile is available. Using 'C:\Users\Aries_Mumbai\AppData\Local\ASP.NET\DataProtection-Keys' as key repository and Windows DPAPI to encrypt keys at rest.
+2025-12-16 11:05:09.196 +05:30 [INF] Now listening on: http://localhost:5103
+2025-12-16 11:05:09.378 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2025-12-16 11:05:09.379 +05:30 [INF] Hosting environment: Development
+2025-12-16 11:05:09.379 +05:30 [INF] Content root path: C:\Users\Aries_Mumbai\source\repos\CentralAuthApi\CentralAuthApi
+2025-12-16 11:05:09.534 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/index.html - null null
+2025-12-16 11:05:09.867 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/index.html - 200 null text/html;charset=utf-8 345.1025ms
+2025-12-16 11:05:09.871 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - null null
+2025-12-16 11:05:09.871 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_vs/browserLink - null null
+2025-12-16 11:05:09.875 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - 200 16513 application/javascript; charset=utf-8 4.4689ms
+2025-12-16 11:05:09.906 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_vs/browserLink - 200 null text/javascript; charset=UTF-8 34.558ms
+2025-12-16 11:05:09.937 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - null null
+2025-12-16 11:05:09.951 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 13.6904ms
+2025-12-16 11:05:19.926 +05:30 [INF] Request starting HTTP/1.1 POST http://localhost:5103/auth/login - application/json 73
+2025-12-16 11:05:19.930 +05:30 [INF] CORS policy execution successful.
+2025-12-16 11:05:19.987 +05:30 [INF] Executing endpoint 'CentralAuthApi.Controllers.AuthController.Login (CentralAuthApi)'
+2025-12-16 11:05:20.025 +05:30 [INF] Executed endpoint 'CentralAuthApi.Controllers.AuthController.Login (CentralAuthApi)'
+2025-12-16 11:05:20.092 +05:30 [ERR] An unhandled exception has occurred while executing the request.
+System.InvalidOperationException: Multiple constructors accepting all given argument types have been found in type 'CentralAuthApi.Controllers.AuthController'. There should only be one applicable constructor.
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.TryFindMatchingConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfo& matchingConstructor, Nullable`1[]& parameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.FindApplicableConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfoEx[] constructors, ConstructorInfo& matchingConstructor, Nullable`1[]& matchingParameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactoryInternal(Type instanceType, Type[] argumentTypes, ParameterExpression& provider, ParameterExpression& argumentArray, Expression& factoryExpressionBody)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactory(Type instanceType, Type[] argumentTypes)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerActivatorProvider.CreateActivator(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerFactoryProvider.CreateControllerFactory(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvokerCache.GetCachedResult(ControllerContext controllerContext)
+   at Microsoft.AspNetCore.Mvc.Routing.ControllerRequestDelegateFactory.<>c__DisplayClass12_0.<CreateRequestDelegate>b__0(HttpContext context)
+   at Microsoft.AspNetCore.Routing.EndpointMiddleware.Invoke(HttpContext httpContext)
+   at Microsoft.AspNetCore.Authorization.AuthorizationMiddleware.Invoke(HttpContext context)
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Swashbuckle.AspNetCore.SwaggerUI.SwaggerUIMiddleware.Invoke(HttpContext httpContext)
+   at Swashbuckle.AspNetCore.Swagger.SwaggerMiddleware.Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+   at Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddlewareImpl.<Invoke>g__Awaited|10_0(ExceptionHandlerMiddlewareImpl middleware, HttpContext context, Task task)
+2025-12-16 11:05:20.128 +05:30 [ERR] Unhandled exception
+System.InvalidOperationException: Multiple constructors accepting all given argument types have been found in type 'CentralAuthApi.Controllers.AuthController'. There should only be one applicable constructor.
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.TryFindMatchingConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfo& matchingConstructor, Nullable`1[]& parameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.FindApplicableConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfoEx[] constructors, ConstructorInfo& matchingConstructor, Nullable`1[]& matchingParameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactoryInternal(Type instanceType, Type[] argumentTypes, ParameterExpression& provider, ParameterExpression& argumentArray, Expression& factoryExpressionBody)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactory(Type instanceType, Type[] argumentTypes)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerActivatorProvider.CreateActivator(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerFactoryProvider.CreateControllerFactory(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvokerCache.GetCachedResult(ControllerContext controllerContext)
+   at Microsoft.AspNetCore.Mvc.Routing.ControllerRequestDelegateFactory.<>c__DisplayClass12_0.<CreateRequestDelegate>b__0(HttpContext context)
+   at Microsoft.AspNetCore.Routing.EndpointMiddleware.Invoke(HttpContext httpContext)
+   at Microsoft.AspNetCore.Authorization.AuthorizationMiddleware.Invoke(HttpContext context)
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Swashbuckle.AspNetCore.SwaggerUI.SwaggerUIMiddleware.Invoke(HttpContext httpContext)
+   at Swashbuckle.AspNetCore.Swagger.SwaggerMiddleware.Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+   at Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddlewareImpl.<Invoke>g__Awaited|10_0(ExceptionHandlerMiddlewareImpl middleware, HttpContext context, Task task)
+2025-12-16 11:05:20.130 +05:30 [INF] Request finished HTTP/1.1 POST http://localhost:5103/auth/login - 500 null null 204.2333ms
+2025-12-16 11:11:36.604 +05:30 [INF] User profile is available. Using 'C:\Users\Aries_Mumbai\AppData\Local\ASP.NET\DataProtection-Keys' as key repository and Windows DPAPI to encrypt keys at rest.
+2025-12-16 11:11:36.839 +05:30 [INF] Now listening on: http://localhost:5103
+2025-12-16 11:11:36.991 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2025-12-16 11:11:36.991 +05:30 [INF] Hosting environment: Development
+2025-12-16 11:11:36.991 +05:30 [INF] Content root path: C:\Users\Aries_Mumbai\source\repos\CentralAuthApi\CentralAuthApi
+2025-12-16 11:11:37.502 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/index.html - null null
+2025-12-16 11:11:37.694 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/index.html - 200 null text/html;charset=utf-8 197.6299ms
+2025-12-16 11:11:37.696 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_vs/browserLink - null null
+2025-12-16 11:11:37.696 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - null null
+2025-12-16 11:11:37.699 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - 200 16513 application/javascript; charset=utf-8 2.8146ms
+2025-12-16 11:11:37.725 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_vs/browserLink - 200 null text/javascript; charset=UTF-8 29.4231ms
+2025-12-16 11:11:37.756 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - null null
+2025-12-16 11:11:37.765 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 8.4006ms
+2025-12-16 11:11:41.970 +05:30 [INF] Request starting HTTP/1.1 POST http://localhost:5103/auth/login - application/json 72
+2025-12-16 11:11:41.975 +05:30 [INF] CORS policy execution successful.
+2025-12-16 11:11:42.047 +05:30 [INF] Executing endpoint 'CentralAuthApi.Controllers.AuthController.Login (CentralAuthApi)'
+2025-12-16 11:11:42.091 +05:30 [INF] Executed endpoint 'CentralAuthApi.Controllers.AuthController.Login (CentralAuthApi)'
+2025-12-16 11:11:42.169 +05:30 [ERR] An unhandled exception has occurred while executing the request.
+System.InvalidOperationException: Multiple constructors accepting all given argument types have been found in type 'CentralAuthApi.Controllers.AuthController'. There should only be one applicable constructor.
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.TryFindMatchingConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfo& matchingConstructor, Nullable`1[]& parameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.FindApplicableConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfoEx[] constructors, ConstructorInfo& matchingConstructor, Nullable`1[]& matchingParameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactoryInternal(Type instanceType, Type[] argumentTypes, ParameterExpression& provider, ParameterExpression& argumentArray, Expression& factoryExpressionBody)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactory(Type instanceType, Type[] argumentTypes)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerActivatorProvider.CreateActivator(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerFactoryProvider.CreateControllerFactory(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvokerCache.GetCachedResult(ControllerContext controllerContext)
+   at Microsoft.AspNetCore.Mvc.Routing.ControllerRequestDelegateFactory.<>c__DisplayClass12_0.<CreateRequestDelegate>b__0(HttpContext context)
+   at Microsoft.AspNetCore.Routing.EndpointMiddleware.Invoke(HttpContext httpContext)
+   at Microsoft.AspNetCore.Authorization.AuthorizationMiddleware.Invoke(HttpContext context)
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Swashbuckle.AspNetCore.SwaggerUI.SwaggerUIMiddleware.Invoke(HttpContext httpContext)
+   at Swashbuckle.AspNetCore.Swagger.SwaggerMiddleware.Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+   at Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddlewareImpl.<Invoke>g__Awaited|10_0(ExceptionHandlerMiddlewareImpl middleware, HttpContext context, Task task)
+2025-12-16 11:11:42.198 +05:30 [ERR] Unhandled exception
+System.InvalidOperationException: Multiple constructors accepting all given argument types have been found in type 'CentralAuthApi.Controllers.AuthController'. There should only be one applicable constructor.
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.TryFindMatchingConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfo& matchingConstructor, Nullable`1[]& parameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.FindApplicableConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfoEx[] constructors, ConstructorInfo& matchingConstructor, Nullable`1[]& matchingParameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactoryInternal(Type instanceType, Type[] argumentTypes, ParameterExpression& provider, ParameterExpression& argumentArray, Expression& factoryExpressionBody)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactory(Type instanceType, Type[] argumentTypes)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerActivatorProvider.CreateActivator(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerFactoryProvider.CreateControllerFactory(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvokerCache.GetCachedResult(ControllerContext controllerContext)
+   at Microsoft.AspNetCore.Mvc.Routing.ControllerRequestDelegateFactory.<>c__DisplayClass12_0.<CreateRequestDelegate>b__0(HttpContext context)
+   at Microsoft.AspNetCore.Routing.EndpointMiddleware.Invoke(HttpContext httpContext)
+   at Microsoft.AspNetCore.Authorization.AuthorizationMiddleware.Invoke(HttpContext context)
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Swashbuckle.AspNetCore.SwaggerUI.SwaggerUIMiddleware.Invoke(HttpContext httpContext)
+   at Swashbuckle.AspNetCore.Swagger.SwaggerMiddleware.Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+   at Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddlewareImpl.<Invoke>g__Awaited|10_0(ExceptionHandlerMiddlewareImpl middleware, HttpContext context, Task task)
+2025-12-16 11:11:42.199 +05:30 [INF] Request finished HTTP/1.1 POST http://localhost:5103/auth/login - 500 null null 229.7435ms
+2025-12-16 11:25:37.540 +05:30 [INF] User profile is available. Using 'C:\Users\Aries_Mumbai\AppData\Local\ASP.NET\DataProtection-Keys' as key repository and Windows DPAPI to encrypt keys at rest.
+2025-12-16 11:25:37.774 +05:30 [INF] Now listening on: http://localhost:5103
+2025-12-16 11:25:37.859 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2025-12-16 11:25:37.860 +05:30 [INF] Hosting environment: Development
+2025-12-16 11:25:37.860 +05:30 [INF] Content root path: C:\Users\Aries_Mumbai\source\repos\CentralAuthApi\CentralAuthApi
+2025-12-16 11:25:38.106 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/index.html - null null
+2025-12-16 11:25:38.322 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/index.html - 200 null text/html;charset=utf-8 225.4094ms
+2025-12-16 11:25:38.324 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - null null
+2025-12-16 11:25:38.324 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_vs/browserLink - null null
+2025-12-16 11:25:38.327 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - 200 16513 application/javascript; charset=utf-8 2.982ms
+2025-12-16 11:25:38.352 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_vs/browserLink - 200 null text/javascript; charset=UTF-8 29.2377ms
+2025-12-16 11:25:38.384 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - null null
+2025-12-16 11:25:38.396 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 12.2694ms
+2025-12-16 11:26:01.425 +05:30 [INF] User profile is available. Using 'C:\Users\Aries_Mumbai\AppData\Local\ASP.NET\DataProtection-Keys' as key repository and Windows DPAPI to encrypt keys at rest.
+2025-12-16 11:26:01.629 +05:30 [INF] Now listening on: http://localhost:5103
+2025-12-16 11:26:01.787 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2025-12-16 11:26:01.787 +05:30 [INF] Hosting environment: Development
+2025-12-16 11:26:01.787 +05:30 [INF] Content root path: C:\Users\Aries_Mumbai\source\repos\CentralAuthApi\CentralAuthApi
+2025-12-16 11:26:02.261 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/index.html - null null
+2025-12-16 11:26:02.471 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/index.html - 200 null text/html;charset=utf-8 213.7201ms
+2025-12-16 11:26:02.475 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - null null
+2025-12-16 11:26:02.475 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/_vs/browserLink - null null
+2025-12-16 11:26:02.477 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_framework/aspnetcore-browser-refresh.js - 200 16513 application/javascript; charset=utf-8 3.7206ms
+2025-12-16 11:26:02.503 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/_vs/browserLink - 200 null text/javascript; charset=UTF-8 29.1624ms
+2025-12-16 11:26:02.549 +05:30 [INF] Request starting HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - null null
+2025-12-16 11:26:02.567 +05:30 [INF] Request finished HTTP/1.1 GET http://localhost:5103/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 17.8915ms
+2025-12-16 11:26:09.618 +05:30 [INF] Request starting HTTP/1.1 POST http://localhost:5103/auth/login - application/json 72
+2025-12-16 11:26:09.622 +05:30 [INF] CORS policy execution successful.
+2025-12-16 11:26:09.697 +05:30 [INF] Executing endpoint 'CentralAuthApi.Controllers.AuthController.Login (CentralAuthApi)'
+2025-12-16 11:26:09.742 +05:30 [INF] Executed endpoint 'CentralAuthApi.Controllers.AuthController.Login (CentralAuthApi)'
+2025-12-16 11:26:09.814 +05:30 [ERR] An unhandled exception has occurred while executing the request.
+System.InvalidOperationException: Multiple constructors accepting all given argument types have been found in type 'CentralAuthApi.Controllers.AuthController'. There should only be one applicable constructor.
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.TryFindMatchingConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfo& matchingConstructor, Nullable`1[]& parameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.FindApplicableConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfoEx[] constructors, ConstructorInfo& matchingConstructor, Nullable`1[]& matchingParameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactoryInternal(Type instanceType, Type[] argumentTypes, ParameterExpression& provider, ParameterExpression& argumentArray, Expression& factoryExpressionBody)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactory(Type instanceType, Type[] argumentTypes)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerActivatorProvider.CreateActivator(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerFactoryProvider.CreateControllerFactory(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvokerCache.GetCachedResult(ControllerContext controllerContext)
+   at Microsoft.AspNetCore.Mvc.Routing.ControllerRequestDelegateFactory.<>c__DisplayClass12_0.<CreateRequestDelegate>b__0(HttpContext context)
+   at Microsoft.AspNetCore.Routing.EndpointMiddleware.Invoke(HttpContext httpContext)
+   at Microsoft.AspNetCore.Authorization.AuthorizationMiddleware.Invoke(HttpContext context)
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Swashbuckle.AspNetCore.SwaggerUI.SwaggerUIMiddleware.Invoke(HttpContext httpContext)
+   at Swashbuckle.AspNetCore.Swagger.SwaggerMiddleware.Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+   at Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddlewareImpl.<Invoke>g__Awaited|10_0(ExceptionHandlerMiddlewareImpl middleware, HttpContext context, Task task)
+2025-12-16 11:26:09.856 +05:30 [ERR] Unhandled exception
+System.InvalidOperationException: Multiple constructors accepting all given argument types have been found in type 'CentralAuthApi.Controllers.AuthController'. There should only be one applicable constructor.
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.TryFindMatchingConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfo& matchingConstructor, Nullable`1[]& parameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.FindApplicableConstructor(Type instanceType, Type[] argumentTypes, ConstructorInfoEx[] constructors, ConstructorInfo& matchingConstructor, Nullable`1[]& matchingParameterMap)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactoryInternal(Type instanceType, Type[] argumentTypes, ParameterExpression& provider, ParameterExpression& argumentArray, Expression& factoryExpressionBody)
+   at Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateFactory(Type instanceType, Type[] argumentTypes)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerActivatorProvider.CreateActivator(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Controllers.ControllerFactoryProvider.CreateControllerFactory(ControllerActionDescriptor descriptor)
+   at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvokerCache.GetCachedResult(ControllerContext controllerContext)
+   at Microsoft.AspNetCore.Mvc.Routing.ControllerRequestDelegateFactory.<>c__DisplayClass12_0.<CreateRequestDelegate>b__0(HttpContext context)
+   at Microsoft.AspNetCore.Routing.EndpointMiddleware.Invoke(HttpContext httpContext)
+   at Microsoft.AspNetCore.Authorization.AuthorizationMiddleware.Invoke(HttpContext context)
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Swashbuckle.AspNetCore.SwaggerUI.SwaggerUIMiddleware.Invoke(HttpContext httpContext)
+   at Swashbuckle.AspNetCore.Swagger.SwaggerMiddleware.Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+   at Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddlewareImpl.<Invoke>g__Awaited|10_0(ExceptionHandlerMiddlewareImpl middleware, HttpContext context, Task task)
+2025-12-16 11:26:09.858 +05:30 [INF] Request finished HTTP/1.1 POST http://localhost:5103/auth/login - 500 null application/json 240.5204ms
