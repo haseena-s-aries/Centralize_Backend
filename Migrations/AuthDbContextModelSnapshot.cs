@@ -360,6 +360,9 @@ namespace CentralAuthApi.Migrations
                     b.Property<string>("PasswordHash")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("RequestedApps")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("RequestedRole")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
@@ -376,6 +379,31 @@ namespace CentralAuthApi.Migrations
                     b.HasIndex("EmployeeId");
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("UserAppAccess", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AppKey")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("UserAppAccesses");
                 });
 
             modelBuilder.Entity("CentralAuthApi.Models.BugAttachment", b =>
@@ -400,11 +428,27 @@ namespace CentralAuthApi.Migrations
                     b.Navigation("BugReport");
                 });
 
+            modelBuilder.Entity("UserAppAccess", b =>
+                {
+                    b.HasOne("CentralAuthApi.Models.User", "User")
+                        .WithMany("AppAccesses")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("CentralAuthApi.Models.BugReport", b =>
                 {
                     b.Navigation("Attachments");
 
                     b.Navigation("Comments");
+                });
+
+            modelBuilder.Entity("CentralAuthApi.Models.User", b =>
+                {
+                    b.Navigation("AppAccesses");
                 });
 #pragma warning restore 612, 618
         }

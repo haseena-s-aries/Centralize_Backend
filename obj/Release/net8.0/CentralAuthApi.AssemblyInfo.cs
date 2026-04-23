@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("CentralAuthApi")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+3c65730a9d48f3cb91398c83ed1e63d3f02434c0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+8ef45a803d6359112ce3c48f4aa04574efd33a64")]
 [assembly: System.Reflection.AssemblyProductAttribute("CentralAuthApi")]
 [assembly: System.Reflection.AssemblyTitleAttribute("CentralAuthApi")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

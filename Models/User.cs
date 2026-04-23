@@ -35,10 +35,14 @@ namespace CentralAuthApi.Models
         [MaxLength(100)]
         public string? FieldName { get; set; }
 
+        public string? RequestedApps { get; set; }
+
         public bool IsOtpVerified { get; set; } = false;
 
         public bool IsPasswordSet { get; set; } = false;
 
         public bool IsApproved { get; set; } = false; // ← false until admin approves
+
+        public virtual ICollection<UserAppAccess> AppAccesses { get; set; } = [];
     }
 }

@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 
 namespace CentralAuthApi.Controllers
 {
@@ -50,36 +52,101 @@ namespace CentralAuthApi.Controllers
 
             var identifier = request.Email.Trim();
 
-            // ── Check if identifier matches an employee code in master ────
-            var empMaster = await _db.EmployeeMasters
-                .FirstOrDefaultAsync(e => e.EmployeeCode != null &&
-                                          e.EmployeeCode.ToLower() == identifier.ToLower());
-
-            if (empMaster != null)
-                return await HandleEmployeeCodeLogin(empMaster, request.Password, request.ReturnUrl);
-
-            // ── Normal username / email login ────────────────────────────
-            var user = _userService.FindByIdentifier(identifier);
-            if (user == null)
-                return Unauthorized(new { error = "Invalid credentials." });
-
-            if (!_userService.VerifyPassword(user, request.Password))
-                return Unauthorized(new { error = "Invalid credentials." });
-
-            if (!user.IsApproved)
-                return StatusCode(403, new { error = "Account not yet approved." });
-
-            var token = _tokenService.GenerateToken(user);
-
-            if (!string.IsNullOrWhiteSpace(request.ReturnUrl))
+            try
             {
-                var safeToken = Uri.EscapeDataString(token);
-                return Ok(new { token, redirect = $"{request.ReturnUrl}?token={safeToken}" });
+                // ── Check if identifier matches an employee code in master ────
+                var empMaster = await _db.EmployeeMasters
+                    .FirstOrDefaultAsync(e => e.EmployeeCode != null &&
+                                              e.EmployeeCode.ToLower() == identifier.ToLower());
+
+                if (empMaster != null)
+                    return await HandleEmployeeCodeLogin(empMaster, request.Password, request.ReturnUrl);
+
+                // ── Normal username / email login ────────────────────────────
+                var user = _userService.FindByIdentifier(identifier);
+                if (user == null)
+                    return Unauthorized(new { error = "Invalid credentials." });
+
+                if (!_userService.VerifyPassword(user, request.Password))
+                    return Unauthorized(new { error = "Invalid credentials." });
+
+                if (!user.IsApproved)
+                    return StatusCode(403, new { error = "Account not yet approved." });
+
+                // ── Step 1: Load app accesses ─────────────────────────────────
+                List<UserAppAccess> accesses;
+                try
+                {
+                    accesses = await _db.UserAppAccesses
+                        .Where(x => x.UserId == user.Id)
+                        .ToListAsync();
+
+                    _logger.LogInformation(
+                        "Loaded {Count} app accesses for user {Email}",
+                        accesses.Count, user.Email);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to load UserAppAccesses for user {Email}", user.Email);
+                    return StatusCode(500, new
+                    {
+                        error = "Failed to load app accesses.",
+                        detail = ex.Message,
+                        inner = ex.InnerException?.Message,
+                        inner2 = ex.InnerException?.InnerException?.Message,
+                        step = "LoadAppAccesses",
+                        userId = user.Id,
+                        email = user.Email,
+                    });
+                }
+
+                // ── Step 2: Generate token ────────────────────────────────────
+                string token;
+                try
+                {
+                    token = _tokenService.GenerateToken(user, accesses);
+                    _logger.LogInformation("Token generated for user {Email}", user.Email);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to generate token for user {Email}", user.Email);
+                    return StatusCode(500, new
+                    {
+                        error = "Failed to generate token.",
+                        detail = ex.Message,
+                        inner = ex.InnerException?.Message,
+                        inner2 = ex.InnerException?.InnerException?.Message,
+                        step = "GenerateToken",
+                        userId = user.Id,
+                        email = user.Email,
+                        accessCount = accesses.Count,
+                    });
+                }
+
+                // ── Step 3: Return response ───────────────────────────────────
+                if (!string.IsNullOrWhiteSpace(request.ReturnUrl))
+                {
+                    var safeToken = Uri.EscapeDataString(token);
+                    return Ok(new { token, redirect = $"{request.ReturnUrl}?token={safeToken}" });
+                }
+
+                return Ok(new { token });
             }
-
-            return Ok(new { token });
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unhandled exception in Login for identifier {Id}", identifier);
+                return StatusCode(500, new
+                {
+                    error = "Unexpected error during login.",
+                    detail = ex.Message,
+                    inner = ex.InnerException?.Message,
+                    inner2 = ex.InnerException?.InnerException?.Message,
+                    inner3 = ex.InnerException?.InnerException?.InnerException?.Message,
+                    step = "Unknown",
+                    stackTrace = ex.StackTrace,
+                });
+            }
         }
-
         // ================================================================
         // EMPLOYEE CODE LOGIN — private helper                            
         // ================================================================
@@ -174,7 +241,8 @@ namespace CentralAuthApi.Controllers
             if (!_userService.VerifyPassword(existingUser, password))
                 return Unauthorized(new { error = "Invalid credentials." });
 
-            var token = _tokenService.GenerateToken(existingUser);
+            var accesses = await _db.UserAppAccesses.Where(x => x.UserId == existingUser.Id).ToListAsync();
+            var token = _tokenService.GenerateToken(existingUser, accesses);
 
             if (!string.IsNullOrWhiteSpace(returnUrl))
             {
@@ -606,13 +674,13 @@ namespace CentralAuthApi.Controllers
                     u.Role,
                     u.IsApproved,
                     u.EmployeeId,
-                    u.IsPasswordSet
+                    u.IsPasswordSet,
+                    u.RequestedApps, // NEW
                 })
                 .ToList();
 
             return Ok(pending);
         }
-
         // ================================================================
         // ADMIN — APPROVE USER
         // ================================================================
@@ -640,11 +708,30 @@ namespace CentralAuthApi.Controllers
             user.Role = roleToAssign;
             user.RequestedRole = roleToAssign;
 
+            // NEW: remove any existing app access rows and recreate
+            var existing = _db.UserAppAccesses.Where(a => a.UserId == id);
+            _db.UserAppAccesses.RemoveRange(existing);
+
+            var allApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs", "centraladmin" };
+            _db.UserAppAccesses.AddRange(allApps.Select(appKey => new UserAppAccess
+            {
+                UserId = id,
+                AppKey = appKey,
+                IsEnabled = req.EnabledApps.Contains(appKey)
+            }));
+
             await _db.SaveChangesAsync();
 
-            _logger.LogInformation("User {Email} approved with role {Role}", user.Email, user.Role);
+            _logger.LogInformation("User {Email} approved with role {Role} and apps [{Apps}]",
+                user.Email, user.Role, string.Join(", ", req.EnabledApps));
 
-            return Ok(new { message = "User approved successfully.", userId = user.Id, role = user.Role });
+            return Ok(new
+            {
+                message = "User approved successfully.",
+                userId = user.Id,
+                role = user.Role,
+                enabledApps = req.EnabledApps   // echo back so Flutter can confirm
+            });
         }
 
         // ================================================================
@@ -845,6 +932,17 @@ namespace CentralAuthApi.Controllers
             _db.Users.Add(user);
             await _db.SaveChangesAsync();
 
+            // NEW: Save app access rows
+            var allApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs" };
+            var accessRows = allApps.Select(appKey => new UserAppAccess
+            {
+                UserId = user.Id,
+                AppKey = appKey,
+                IsEnabled = request.EnabledApps.Contains(appKey)
+            });
+            _db.UserAppAccesses.AddRange(accessRows);
+            await _db.SaveChangesAsync();
+
             return Ok(new { message = "User created successfully.", userId = user.Id, role = user.Role });
         }
 
@@ -908,6 +1006,8 @@ namespace CentralAuthApi.Controllers
 
 
 
+
+
         [HttpGet("health")]
         [AllowAnonymous]
         [ProducesResponseType(typeof(Models.ApiResponse<object>), 200)]
@@ -955,6 +1055,85 @@ namespace CentralAuthApi.Controllers
         }
 
 
+        // ================================================================
+        // SUBMIT APP ACCESS REQUEST (after password set)
+        // ================================================================
+        [HttpPost("request-apps")]
+        public async Task<IActionResult> RequestApps([FromBody] RequestAppsDto req)
+        {
+            if (string.IsNullOrWhiteSpace(req.Email))
+                return BadRequest(new { error = "Email is required." });
+
+            var user = await _db.Users
+                .FirstOrDefaultAsync(u => u.Email != null &&
+                                           u.Email.ToLower() == req.Email.Trim().ToLower());
+
+            if (user == null)
+                return NotFound(new { error = "User not found." });
+
+            if (user.IsApproved)
+                return BadRequest(new { error = "User already approved." });
+
+            // Validate app keys
+            var validApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs" };
+            var filtered = req.RequestedApps
+                .Where(a => validApps.Contains(a.ToLower()))
+                .ToList();
+
+            // Save as comma-separated string
+            user.RequestedApps = string.Join(",", filtered);
+            await _db.SaveChangesAsync();
+
+            return Ok(new { message = "App access request submitted." });
+        }
+
+        // ================================================================
+        // ADMIN — GET USER APP ACCESS
+        // ================================================================
+        [HttpGet("admin/users/{id:int}/app-access")]
+        public async Task<IActionResult> GetUserAppAccess(int id)
+        {
+            var accesses = await _db.UserAppAccesses
+                .Where(x => x.UserId == id)
+                .ToListAsync();
+
+            var allApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs" };
+
+            // Return all apps with enabled status
+            var result = allApps.Select(appKey => new
+            {
+                appKey,
+                isEnabled = accesses.Any(a => a.AppKey == appKey && a.IsEnabled)
+            });
+
+            return Ok(result);
+        }
+
+        // ================================================================
+        // ADMIN — UPDATE USER APP ACCESS
+        // ================================================================
+        [HttpPut("admin/users/{id:int}/app-access")]
+        public async Task<IActionResult> UpdateUserAppAccess(int id, [FromBody] UpdateAppAccessDto req)
+        {
+            var user = await _db.Users.FindAsync(id);
+            if (user == null) return NotFound(new { error = "User not found." });
+
+            // Remove existing and recreate
+            var existing = _db.UserAppAccesses.Where(a => a.UserId == id);
+            _db.UserAppAccesses.RemoveRange(existing);
+
+            var allApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs", "centraladmin" };
+            _db.UserAppAccesses.AddRange(allApps.Select(appKey => new UserAppAccess
+            {
+                UserId = id,
+                AppKey = appKey,
+                IsEnabled = req.EnabledApps.Contains(appKey)
+            }));
+
+            await _db.SaveChangesAsync();
+            return Ok(new { message = "App access updated." });
+        }
+
 
         [HttpPost("test-email")]
         public async Task<IActionResult> TestEmail([FromBody] TestEmailRequest req)
@@ -976,7 +1155,295 @@ namespace CentralAuthApi.Controllers
             }
         }
 
+
+
+
+        // ================================================================
+        // USER — SUBMIT ACCESS REQUEST
+        // ================================================================
+        [HttpPost("access-requests")]
+        public async Task<IActionResult> SubmitAccessRequest([FromBody] SubmitAccessRequestDto req)
+        {
+            // Manual token read — same pattern as rest of controller
+            var authHeader = Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
+                return Unauthorized(new { error = "No token provided." });
+
+            var token = authHeader.Substring("Bearer ".Length).Trim();
+            int userId;
+            try
+            {
+                var handler = new JwtSecurityTokenHandler();
+                var jwtToken = handler.ReadJwtToken(token);
+                var userIdStr = jwtToken.Claims
+                    .FirstOrDefault(c => c.Type == "nameid"
+                                      || c.Type == "sub"
+                                      || c.Type == ClaimTypes.NameIdentifier)
+                    ?.Value;
+
+                if (string.IsNullOrWhiteSpace(userIdStr) || !int.TryParse(userIdStr, out userId))
+                    return Unauthorized(new { error = "Invalid token." });
+            }
+            catch
+            {
+                return Unauthorized(new { error = "Invalid token." });
+            }
+
+            var validApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs" };
+            var errors = new List<string>();
+            var toInsert = new List<AppAccessRequest>();
+
+            foreach (var appKey in req.AppKeys)
+            {
+                if (!validApps.Contains(appKey.ToLower()))
+                {
+                    errors.Add($"Invalid app key: {appKey}");
+                    continue;
+                }
+
+                var alreadyHas = await _db.UserAppAccesses
+                    .AnyAsync(a => a.UserId == userId && a.AppKey == appKey && a.IsEnabled);
+                if (alreadyHas)
+                {
+                    errors.Add($"You already have access to {appKey}.");
+                    continue;
+                }
+
+                var pendingExists = await _db.AppAccessRequests
+                    .AnyAsync(r => r.UserId == userId && r.AppKey == appKey && r.Status == "Pending");
+                if (pendingExists)
+                {
+                    errors.Add($"You already have a pending request for {appKey}.");
+                    continue;
+                }
+
+                toInsert.Add(new AppAccessRequest
+                {
+                    UserId = userId,
+                    AppKey = appKey.ToLower(),
+                    Reason = req.Reason?.Trim(),
+                    Status = "Pending",
+                    RequestedAt = DateTime.UtcNow,
+                });
+            }
+
+            if (!toInsert.Any())
+                return BadRequest(new { error = "No valid requests to submit.", details = errors });
+
+            _db.AppAccessRequests.AddRange(toInsert);
+            await _db.SaveChangesAsync();
+
+            return Ok(new
+            {
+                message = "Request submitted successfully.",
+                submitted = toInsert.Count,
+                skipped = errors
+            });
+        }
+
+        // ================================================================
+        // USER — GET MY REQUESTS
+        // ================================================================
+        [HttpGet("access-requests/my")]
+        public async Task<IActionResult> GetMyRequests()
+        {
+            var authHeader = Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
+                return Unauthorized(new { error = "No token provided." });
+
+            var token = authHeader.Substring("Bearer ".Length).Trim();
+            int userId;
+            try
+            {
+                var handler = new JwtSecurityTokenHandler();
+                var jwtToken = handler.ReadJwtToken(token);
+                var userIdStr = jwtToken.Claims
+                    .FirstOrDefault(c => c.Type == "nameid"
+                                      || c.Type == "sub"
+                                      || c.Type == ClaimTypes.NameIdentifier)
+                    ?.Value;
+
+                if (string.IsNullOrWhiteSpace(userIdStr) || !int.TryParse(userIdStr, out userId))
+                    return Unauthorized(new { error = "Invalid token." });
+            }
+            catch
+            {
+                return Unauthorized(new { error = "Invalid token." });
+            }
+
+            var requests = await _db.AppAccessRequests
+                .Where(r => r.UserId == userId)
+                .OrderByDescending(r => r.RequestedAt)
+                .Select(r => new
+                {
+                    r.Id,
+                    r.AppKey,
+                    r.Reason,
+                    r.Status,
+                    r.RequestedAt,
+                    r.ReviewedAt,
+                    r.ReviewedBy
+                })
+                .ToListAsync();
+
+            return Ok(requests);
+        }
+
+        // ================================================================
+        // ADMIN — GET ALL ACCESS REQUESTS
+        // ================================================================
+        [HttpGet("admin/access-requests")]
+        public async Task<IActionResult> GetAllAccessRequests([FromQuery] string status = "Pending")
+        {
+            // Manual admin check
+            var authHeader = Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
+                return Unauthorized(new { error = "No token provided." });
+
+            var token = authHeader.Substring("Bearer ".Length).Trim();
+            try
+            {
+                var handler = new JwtSecurityTokenHandler();
+                var jwtToken = handler.ReadJwtToken(token);
+                var role = jwtToken.Claims.FirstOrDefault(c => c.Type == "role")?.Value;
+                if (role != "Admin")
+                    return Unauthorized(new { error = "Admin access required." });
+            }
+            catch
+            {
+                return Unauthorized(new { error = "Invalid token." });
+            }
+
+            var query = _db.AppAccessRequests
+                .Include(r => r.User)
+                .AsQueryable();
+
+            if (!string.Equals(status, "All", StringComparison.OrdinalIgnoreCase))
+                query = query.Where(r => r.Status == status);
+
+            var requests = await query
+                .OrderByDescending(r => r.RequestedAt)
+                .Select(r => new
+                {
+                    r.Id,
+                    r.UserId,
+                    userName = r.User.FullName,
+                    userEmail = r.User.Email,
+                    r.AppKey,
+                    r.Reason,
+                    r.Status,
+                    r.RequestedAt,
+                    r.ReviewedAt,
+                    r.ReviewedBy
+                })
+                .ToListAsync();
+
+            return Ok(requests);
+        }
+
+        // ================================================================
+        // ADMIN — APPROVE REQUEST
+        // ================================================================
+        [HttpPost("admin/access-requests/{id:int}/approve")]
+        public async Task<IActionResult> ApproveAccessRequest(int id)
+        {
+            var authHeader = Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
+                return Unauthorized(new { error = "No token provided." });
+
+            var token = authHeader.Substring("Bearer ".Length).Trim();
+            string adminEmail = "admin";
+            try
+            {
+                var handler = new JwtSecurityTokenHandler();
+                var jwtToken = handler.ReadJwtToken(token);
+                var role = jwtToken.Claims.FirstOrDefault(c => c.Type == "role")?.Value;
+                if (role != "Admin")
+                    return Unauthorized(new { error = "Admin access required." });
+
+                adminEmail = jwtToken.Claims
+                    .FirstOrDefault(c => c.Type == "email"
+                                      || c.Type == "unique_name"
+                                      || c.Type == ClaimTypes.Email)
+                    ?.Value ?? "admin";
+            }
+            catch
+            {
+                return Unauthorized(new { error = "Invalid token." });
+            }
+
+            var request = await _db.AppAccessRequests.FindAsync(id);
+            if (request == null)
+                return NotFound(new { error = "Request not found." });
+
+            if (request.Status != "Pending")
+                return BadRequest(new { error = "Request is no longer pending." });
+
+            request.Status = "Approved";
+            request.ReviewedAt = DateTime.UtcNow;
+            request.ReviewedBy = adminEmail;
+
+            var existing = await _db.UserAppAccesses
+                .FirstOrDefaultAsync(a => a.UserId == request.UserId
+                                       && a.AppKey == request.AppKey);
+            if (existing != null)
+                existing.IsEnabled = true;
+            else
+                _db.UserAppAccesses.Add(new UserAppAccess
+                {
+                    UserId = request.UserId,
+                    AppKey = request.AppKey,
+                    IsEnabled = true
+                });
+
+            await _db.SaveChangesAsync();
+            return Ok(new { message = "Request approved. User will see the app on next login." });
+        }
+
+        // ================================================================
+        // ADMIN — REJECT REQUEST
+        // ================================================================
+        [HttpPost("admin/access-requests/{id:int}/reject")]
+        public async Task<IActionResult> RejectAccessRequest(int id, [FromBody] RejectAccessRequestDto? req)
+        {
+            var authHeader = Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
+                return Unauthorized(new { error = "No token provided." });
+
+            var token = authHeader.Substring("Bearer ".Length).Trim();
+            string adminEmail = "admin";
+            try
+            {
+                var handler = new JwtSecurityTokenHandler();
+                var jwtToken = handler.ReadJwtToken(token);
+                var role = jwtToken.Claims.FirstOrDefault(c => c.Type == "role")?.Value;
+                if (role != "Admin")
+                    return Unauthorized(new { error = "Admin access required." });
+
+                adminEmail = jwtToken.Claims
+                    .FirstOrDefault(c => c.Type == "email"
+                                      || c.Type == "unique_name"
+                                      || c.Type == ClaimTypes.Email)
+                    ?.Value ?? "admin";
+            }
+            catch
+            {
+                return Unauthorized(new { error = "Invalid token." });
+            }
+
+            var request = await _db.AppAccessRequests.FindAsync(id);
+            if (request == null)
+                return NotFound(new { error = "Request not found." });
+
+            if (request.Status != "Pending")
+                return BadRequest(new { error = "Request is no longer pending." });
+
+            request.Status = "Rejected";
+            request.ReviewedAt = DateTime.UtcNow;
+            request.ReviewedBy = adminEmail;
+
+            await _db.SaveChangesAsync();
+            return Ok(new { message = "Request rejected." });
+        }
     }
-
-
 }

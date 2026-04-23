@@ -12,6 +12,8 @@
         // New EmployeeId
         public string? EmployeeId { get; set; } = string.Empty;
 
+
+        public List<string> EnabledApps { get; set; } = [];
         public string? FieldName { get; set; } = string.Empty;
     }
 }

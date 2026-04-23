@@ -16,11 +16,17 @@ namespace CentralAuthApi.Data
         public DbSet<BugComment> BugComments { get; set; }
         public DbSet<BugAttachment> BugAttachments { get; set; }
 
-
-
+        public DbSet<UserAppAccess> UserAppAccesses { get; set; }
+        public DbSet<AppAccessRequest> AppAccessRequests { get; set; }
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<UserAppAccess>().ToTable("UserAppAccess");
+
+            modelBuilder.Entity<AppAccessRequest>().ToTable("AppAccessRequests");
+
+
 
             modelBuilder.Entity<BugReport>(e =>
             {
@@ -46,6 +52,8 @@ namespace CentralAuthApi.Data
                 e.HasIndex(r => r.ReportedByUserId);
                 e.HasIndex(r => r.AssignedToUserId);
             });
+
+
 
             // BugComment
             modelBuilder.Entity<BugComment>(e =>
