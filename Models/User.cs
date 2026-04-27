@@ -10,38 +10,41 @@ namespace CentralAuthApi.Models
         public int Id { get; set; }
 
         [MaxLength(100)]
-        public string? FullName { get; set; }        // ← removed [Required]
+        public string? FullName { get; set; }
 
         [MaxLength(50)]
         public string? Username { get; set; }
 
         [EmailAddress, MaxLength(100)]
-        public string? Email { get; set; }           // ← removed [Required]
+        public string? Email { get; set; }
 
-        public string? PasswordHash { get; set; }    // ← removed [Required]
+        public string? PasswordHash { get; set; }
 
-        public string? Role { get; set; }            // ← removed [Required]
-
-        [MaxLength(50)]
-        public string? RequestedRole { get; set; }   // ← removed = "User" default
+        // ── Role & RequestedRole REMOVED ──
+        // Roles are now handled inside each individual app.
+        // Central app only knows: IsAdmin (can manage users) or not.
 
         [MaxLength(100)]
         public string? EmployeeId { get; set; }
 
-        public string? OTP { get; set; }             // ← changed int? to string?
+        public string? OTP { get; set; }
 
         public DateTime? OTPExpiration { get; set; }
 
         [MaxLength(100)]
         public string? FieldName { get; set; }
 
-        public string? RequestedApps { get; set; }
-
         public bool IsOtpVerified { get; set; } = false;
 
         public bool IsPasswordSet { get; set; } = false;
 
-        public bool IsApproved { get; set; } = false; // ← false until admin approves
+        public bool IsApproved { get; set; } = false;
+
+        /// <summary>
+        /// Controls access to the admin panel in the centralized app only.
+        /// Has nothing to do with roles inside individual apps (Hiring, Travel, etc.)
+        /// </summary>
+        public bool IsAdmin { get; set; } = false;
 
         public virtual ICollection<UserAppAccess> AppAccesses { get; set; } = [];
     }

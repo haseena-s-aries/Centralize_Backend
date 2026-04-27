@@ -1,8 +1,8 @@
-﻿public class ApproveUserRequestDto
+﻿namespace CentralAuthApi.Dto
 {
-    // Keep Role temporarily — individual apps may still need it
-    public string? Role { get; set; }
-
-    // NEW: list of app keys to grant
-    public List<string> EnabledApps { get; set; } = [];
+    public class ApproveUserRequestDto
+    {
+        public List<string> EnabledApps { get; set; } = new();
+        public bool IsAdmin { get; set; } = false;
+    }
 }

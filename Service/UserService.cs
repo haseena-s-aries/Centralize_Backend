@@ -1,14 +1,10 @@
 ﻿using CentralAuthApi.Data;
 using CentralAuthApi.Models;
-// add this:
-using BCrypt.Net;
 
 namespace CentralAuthApi.Services
 {
     public class UserService
-    {   
-
-
+    {
         private readonly AuthDbContext _db;
         private static readonly Random _rng = new Random();
 
@@ -17,18 +13,15 @@ namespace CentralAuthApi.Services
             _db = db;
         }
 
-        // inside UserService
-
-
-
-        public string GenerateNumericOtp(int length)  // ← return type is string
+        public string GenerateNumericOtp(int length)
         {
             var random = new Random();
             int min = (int)Math.Pow(10, length - 1);
             int max = (int)Math.Pow(10, length) - 1;
-            return random.Next(min, max).ToString();  // ← .ToString() here
+            return random.Next(min, max).ToString();
         }
-        public void SaveOtpForUser(User user, string otp, TimeSpan lifetime)  // ← string
+
+        public void SaveOtpForUser(User user, string otp, TimeSpan lifetime)
         {
             user.OTP = otp;
             user.OTPExpiration = DateTime.UtcNow.Add(lifetime);
@@ -41,12 +34,10 @@ namespace CentralAuthApi.Services
             if (user == null || user.OTP == null || user.OTPExpiration == null)
                 return false;
 
-            // Check expiry
             if (DateTime.UtcNow > user.OTPExpiration.Value)
                 return false;
 
-            // Compare as strings directly — no int.TryParse needed
-            if (user.OTP != otp.Trim())              // ← string compare
+            if (user.OTP != otp.Trim())
                 return false;
 
             user.IsOtpVerified = true;
@@ -56,6 +47,7 @@ namespace CentralAuthApi.Services
             _db.SaveChanges();
             return true;
         }
+
         public User? FindByIdentifier(string identifier)
         {
             if (string.IsNullOrWhiteSpace(identifier))
@@ -66,25 +58,21 @@ namespace CentralAuthApi.Services
 
             var norm = identifier.Trim().ToLower();
 
-            // 🔍 Identify if the input is email / username / employeeId
             Console.WriteLine($"[UserService] Login attempt using identifier = {identifier}");
 
             var user = _db.Users.FirstOrDefault(u =>
                 (u.Email != null && u.Email.Trim().ToLower() == norm) ||
                 (u.Username != null && u.Username.Trim().ToLower() == norm) ||
-                (u.EmployeeId != null && u.EmployeeId.Trim().ToLower() == norm)  // ✅ New support
+                (u.EmployeeId != null && u.EmployeeId.Trim().ToLower() == norm)
             );
 
             if (user == null)
                 Console.WriteLine($"[UserService] No user found for identifier={norm}");
             else
-                Console.WriteLine($"[UserService] User found → Email={user.Email}, Username={user.Username}, EmployeeId={user.EmployeeId}, Role={user.Role}");
+                Console.WriteLine($"[UserService] User found → Email={user.Email}, Username={user.Username}, EmployeeId={user.EmployeeId}");
 
             return user;
         }
-
-
-
 
         public bool VerifyPassword(User user, string password)
         {
@@ -110,7 +98,6 @@ namespace CentralAuthApi.Services
             return ok;
         }
 
-
         public bool EmailExists(string email)
         {
             if (string.IsNullOrWhiteSpace(email)) return false;
@@ -131,17 +118,9 @@ namespace CentralAuthApi.Services
             );
         }
 
-        // CentralAuthApi/Services/UserService.cs (modified parts)
+        // ── Role logic REMOVED from CreateUser ──
         public User CreateUser(RegisterRequest req)
         {
-            // server-side whitelist for requested roles
-            var requested = (req.RequestedRole ?? "User").Trim();
-
-            if (!RoleService.AllowedRoles.Contains(requested, StringComparer.OrdinalIgnoreCase))
-            {
-                requested = "User";
-            }
-
             var passwordHash = BCrypt.Net.BCrypt.HashPassword(req.Password);
 
             var user = new User
@@ -150,28 +129,18 @@ namespace CentralAuthApi.Services
                 Username = req.Username.Trim(),
                 FullName = req.FullName.Trim(),
                 PasswordHash = passwordHash,
-                FieldName=req.FieldName.Trim(),
-
-                // actual effective role – safe default
-                Role = "User",
-
-                // what they are asking for
-                RequestedRole = requested,
-
+                FieldName = req.FieldName?.Trim(),
                 EmployeeId = string.IsNullOrWhiteSpace(req.EmployeeId)
-    ? null
-    : req.EmployeeId.Trim().ToLower(),    // normalize for login matching
-
-
+                    ? null
+                    : req.EmployeeId.Trim().ToLower(),
                 IsOtpVerified = false,
-                IsApproved = false,  // must be approved by Manager/Admin
+                IsApproved = false,
             };
 
             _db.Users.Add(user);
             _db.SaveChanges();
 
-            // logging (use ILogger in production)
-            Console.WriteLine($"[UserService] New user created: {user.Email} requested={user.RequestedRole} employeeId={user.EmployeeId}");
+            Console.WriteLine($"[UserService] New user created: {user.Email} employeeId={user.EmployeeId}");
             return user;
         }
 
@@ -184,6 +153,5 @@ namespace CentralAuthApi.Services
                 u.EmployeeId.Trim().ToLower() == norm
             );
         }
-
     }
 }

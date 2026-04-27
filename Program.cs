@@ -112,7 +112,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidAudience = jwtSettings.Audience,
             IssuerSigningKey = new SymmetricSecurityKey(keyBytes),
 
-            RoleClaimType = "role",
+            RoleClaimType = "is_admin",
             NameClaimType = JwtRegisteredClaimNames.Sub,
             ClockSkew = TimeSpan.Zero
         };

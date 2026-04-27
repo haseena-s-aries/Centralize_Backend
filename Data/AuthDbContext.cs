@@ -18,15 +18,13 @@ namespace CentralAuthApi.Data
 
         public DbSet<UserAppAccess> UserAppAccesses { get; set; }
         public DbSet<AppAccessRequest> AppAccessRequests { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
 
             modelBuilder.Entity<UserAppAccess>().ToTable("UserAppAccess");
-
             modelBuilder.Entity<AppAccessRequest>().ToTable("AppAccessRequests");
-
-
 
             modelBuilder.Entity<BugReport>(e =>
             {
@@ -46,16 +44,12 @@ namespace CentralAuthApi.Data
                  .HasForeignKey(a => a.BugReportId)
                  .OnDelete(DeleteBehavior.Cascade);
 
-                // Useful query indexes
                 e.HasIndex(r => r.Status);
                 e.HasIndex(r => r.Priority);
                 e.HasIndex(r => r.ReportedByUserId);
                 e.HasIndex(r => r.AssignedToUserId);
             });
 
-
-
-            // BugComment
             modelBuilder.Entity<BugComment>(e =>
             {
                 e.HasKey(c => c.Id);
@@ -69,8 +63,7 @@ namespace CentralAuthApi.Data
                 entity.Property(u => u.Email).IsRequired(false);
                 entity.Property(u => u.Username).IsRequired(false);
                 entity.Property(u => u.PasswordHash).IsRequired(false);
-                entity.Property(u => u.Role).IsRequired(false);
-                entity.Property(u => u.RequestedRole).IsRequired(false);
+                // ── Role and RequestedRole config REMOVED ──
                 entity.Property(u => u.OTP).IsRequired(false);
                 entity.Property(u => u.FieldName).IsRequired(false);
                 entity.Property(u => u.EmployeeId).IsRequired(false);
@@ -103,6 +96,5 @@ namespace CentralAuthApi.Data
                 entity.Property(e => e.Nationality).IsRequired(false);
             });
         }
-
     }
 }

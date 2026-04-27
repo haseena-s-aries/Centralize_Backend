@@ -25,6 +25,10 @@ namespace CentralAuthApi.Controllers
         private readonly TimeSpan _otpLifetime = TimeSpan.FromMinutes(10);
         private readonly TimeSpan _otpResendGuard = TimeSpan.FromMinutes(1);
 
+        // ── Valid app keys — single source of truth ──
+        private static readonly string[] ValidAppKeys =
+            { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs" };
+
         public AuthController(
             UserService userService,
             JwtTokenService tokenService,
@@ -38,6 +42,66 @@ namespace CentralAuthApi.Controllers
             _emailService = emailService;
             _logger = logger;
             _config = config;
+        }
+
+        // ── Helper: extract admin status from JWT ─────────────────────
+        private bool IsCallerAdmin()
+        {
+            var authHeader = Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
+                return false;
+
+            try
+            {
+                var token = authHeader.Substring("Bearer ".Length).Trim();
+                var handler = new JwtSecurityTokenHandler();
+                var jwtToken = handler.ReadJwtToken(token);
+                var isAdmin = jwtToken.Claims.FirstOrDefault(c => c.Type == "is_admin")?.Value;
+                return isAdmin == "true";
+            }
+            catch { return false; }
+        }
+
+        // ── Helper: extract email from JWT ────────────────────────────
+        private string GetCallerEmail()
+        {
+            var authHeader = Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
+                return "admin";
+
+            try
+            {
+                var token = authHeader.Substring("Bearer ".Length).Trim();
+                var handler = new JwtSecurityTokenHandler();
+                var jwtToken = handler.ReadJwtToken(token);
+                return jwtToken.Claims
+                    .FirstOrDefault(c => c.Type == "email" || c.Type == "unique_name" || c.Type == ClaimTypes.Email)
+                    ?.Value ?? "admin";
+            }
+            catch { return "admin"; }
+        }
+
+        // ── Helper: extract userId from JWT ───────────────────────────
+        private int? GetCallerUserId()
+        {
+            var authHeader = Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
+                return null;
+
+            try
+            {
+                var token = authHeader.Substring("Bearer ".Length).Trim();
+                var handler = new JwtSecurityTokenHandler();
+                var jwtToken = handler.ReadJwtToken(token);
+                var userIdStr = jwtToken.Claims
+                    .FirstOrDefault(c => c.Type == "nameid" || c.Type == "sub" || c.Type == ClaimTypes.NameIdentifier)
+                    ?.Value;
+
+                if (!string.IsNullOrWhiteSpace(userIdStr) && int.TryParse(userIdStr, out var userId))
+                    return userId;
+            }
+            catch { }
+            return null;
         }
 
         // ================================================================
@@ -54,7 +118,6 @@ namespace CentralAuthApi.Controllers
 
             try
             {
-                // ── Check if identifier matches an employee code in master ────
                 var empMaster = await _db.EmployeeMasters
                     .FirstOrDefaultAsync(e => e.EmployeeCode != null &&
                                               e.EmployeeCode.ToLower() == identifier.ToLower());
@@ -62,7 +125,6 @@ namespace CentralAuthApi.Controllers
                 if (empMaster != null)
                     return await HandleEmployeeCodeLogin(empMaster, request.Password, request.ReturnUrl);
 
-                // ── Normal username / email login ────────────────────────────
                 var user = _userService.FindByIdentifier(identifier);
                 if (user == null)
                     return Unauthorized(new { error = "Invalid credentials." });
@@ -73,57 +135,12 @@ namespace CentralAuthApi.Controllers
                 if (!user.IsApproved)
                     return StatusCode(403, new { error = "Account not yet approved." });
 
-                // ── Step 1: Load app accesses ─────────────────────────────────
-                List<UserAppAccess> accesses;
-                try
-                {
-                    accesses = await _db.UserAppAccesses
-                        .Where(x => x.UserId == user.Id)
-                        .ToListAsync();
+                var accesses = await _db.UserAppAccesses
+                    .Where(x => x.UserId == user.Id)
+                    .ToListAsync();
 
-                    _logger.LogInformation(
-                        "Loaded {Count} app accesses for user {Email}",
-                        accesses.Count, user.Email);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to load UserAppAccesses for user {Email}", user.Email);
-                    return StatusCode(500, new
-                    {
-                        error = "Failed to load app accesses.",
-                        detail = ex.Message,
-                        inner = ex.InnerException?.Message,
-                        inner2 = ex.InnerException?.InnerException?.Message,
-                        step = "LoadAppAccesses",
-                        userId = user.Id,
-                        email = user.Email,
-                    });
-                }
+                var token = _tokenService.GenerateToken(user, accesses);
 
-                // ── Step 2: Generate token ────────────────────────────────────
-                string token;
-                try
-                {
-                    token = _tokenService.GenerateToken(user, accesses);
-                    _logger.LogInformation("Token generated for user {Email}", user.Email);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to generate token for user {Email}", user.Email);
-                    return StatusCode(500, new
-                    {
-                        error = "Failed to generate token.",
-                        detail = ex.Message,
-                        inner = ex.InnerException?.Message,
-                        inner2 = ex.InnerException?.InnerException?.Message,
-                        step = "GenerateToken",
-                        userId = user.Id,
-                        email = user.Email,
-                        accessCount = accesses.Count,
-                    });
-                }
-
-                // ── Step 3: Return response ───────────────────────────────────
                 if (!string.IsNullOrWhiteSpace(request.ReturnUrl))
                 {
                     var safeToken = Uri.EscapeDataString(token);
@@ -140,30 +157,25 @@ namespace CentralAuthApi.Controllers
                     error = "Unexpected error during login.",
                     detail = ex.Message,
                     inner = ex.InnerException?.Message,
-                    inner2 = ex.InnerException?.InnerException?.Message,
-                    inner3 = ex.InnerException?.InnerException?.InnerException?.Message,
-                    step = "Unknown",
-                    stackTrace = ex.StackTrace,
                 });
             }
         }
+
         // ================================================================
-        // EMPLOYEE CODE LOGIN — private helper                            
+        // EMPLOYEE CODE LOGIN
         // ================================================================
         private async Task<IActionResult> HandleEmployeeCodeLogin(
             EmployeeMaster master, string password, string? returnUrl)
         {
-            // ── Guard: block Inactive employees immediately ───────────────
             var normalizedStatus = master.Status?.Trim().ToLower();
             if (normalizedStatus != "active")
                 return StatusCode(403, new { error = "Your account is inactive. Please contact HR." });
 
-            // ── Check if User account already exists for this employee ────
             var existingUser = await _db.Users
                 .FirstOrDefaultAsync(u => u.EmployeeId != null &&
                                           u.EmployeeId.ToLower() == master.EmployeeCode!.ToLower());
 
-            // ── CASE A: First time — auto-create user ─────────────────────
+            // ── CASE A: First time — auto-create user ─────────────────
             if (existingUser == null)
             {
                 var newUser = new User
@@ -172,8 +184,6 @@ namespace CentralAuthApi.Controllers
                     Email = master.Email,
                     Username = master.EmployeeCode,
                     EmployeeId = master.EmployeeCode,
-                    Role = "User",
-                    RequestedRole = "User",
                     IsApproved = false,
                     IsPasswordSet = false,
                     PasswordHash = null,
@@ -183,14 +193,12 @@ namespace CentralAuthApi.Controllers
                 {
                     _db.Users.Add(newUser);
                     await _db.SaveChangesAsync();
-
                 }
                 catch (Exception ex)
                 {
-
                     return StatusCode(500, new { error = "Failed to create account.", detail = ex.Message });
                 }
-                // ── No email in master → ask them to provide it ──────────
+
                 if (string.IsNullOrWhiteSpace(master.Email))
                 {
                     return StatusCode(202, new
@@ -201,17 +209,16 @@ namespace CentralAuthApi.Controllers
                     });
                 }
 
-                // ── Has email → send OTP immediately ─────────────────────
                 await SendSetPasswordEmail(newUser);
                 return StatusCode(202, new
                 {
                     requiresEmail = false,
-                    email = master.Email,   // ← ADD email here
+                    email = master.Email,
                     message = "Account created. Please check your email..."
                 });
             }
 
-            // ── CASE B: Exists but no email yet — still needs email ───────
+            // ── CASE B: Exists but no email yet ───────────────────────
             if (string.IsNullOrWhiteSpace(existingUser.Email) && !existingUser.IsPasswordSet)
             {
                 return StatusCode(202, new
@@ -222,22 +229,22 @@ namespace CentralAuthApi.Controllers
                 });
             }
 
-            // ── CASE C: Password not yet set — resend OTP email ──────────
+            // ── CASE C: Password not yet set ──────────────────────────
             if (!existingUser.IsPasswordSet)
             {
                 await SendSetPasswordEmail(existingUser);
                 return StatusCode(403, new
                 {
-                    message = "Password not set yet. A new setup OTP has been sent to your email.",  // ← FIXED
-                    email = existingUser.Email   // ← Flutter uses this to navigate to OTP flow
+                    message = "Password not set yet. A new setup OTP has been sent to your email.",
+                    email = existingUser.Email
                 });
             }
 
-            // ── CASE D: Pending admin approval ────────────────────────────
+            // ── CASE D: Pending admin approval ────────────────────────
             if (!existingUser.IsApproved)
                 return StatusCode(403, new { error = "Account is pending admin approval." });
 
-            // ── CASE E: All good — verify password & issue JWT ────────────
+            // ── CASE E: All good — verify password & issue JWT ────────
             if (!_userService.VerifyPassword(existingUser, password))
                 return Unauthorized(new { error = "Invalid credentials." });
 
@@ -254,12 +261,8 @@ namespace CentralAuthApi.Controllers
         }
 
         // ================================================================
-        // SUBMIT EMAIL  (for employees who had no email in master data)
-        // Called after login returns requiresEmail = true
-        // POST /auth/submit-email
-        // Body: { "employeeCode": "AG00001001", "email": "john@example.com" }
+        // SUBMIT EMAIL
         // ================================================================
-
         [HttpPost("submit-email")]
         [EnableRateLimiting("auth")]
         public async Task<IActionResult> SubmitEmail([FromBody] SubmitEmailRequest req)
@@ -275,12 +278,9 @@ namespace CentralAuthApi.Controllers
                 if (!email.Contains('@') || !email.Contains('.'))
                     return BadRequest(new { error = "Invalid email format." });
 
-                // ── STEP 1
-
                 var user = await _db.Users
                     .FirstOrDefaultAsync(u => u.EmployeeId != null &&
                                               u.EmployeeId.ToLower() == empCode.ToLower());
-
 
                 if (user == null)
                     return BadRequest(new { error = "Employee account not found. Please login first." });
@@ -288,75 +288,51 @@ namespace CentralAuthApi.Controllers
                 if (user.IsPasswordSet)
                     return BadRequest(new { error = "Password already set. Please login normally." });
 
-                // ── STEP 2
-
                 var emailTaken = await _db.Users
-                    .AnyAsync(u => u.Email != null &&
-                                   u.Email.ToLower() == email &&
-                                   u.Id != user.Id);
-
+                    .AnyAsync(u => u.Email != null && u.Email.ToLower() == email && u.Id != user.Id);
 
                 if (emailTaken)
                     return BadRequest(new { error = "This email is already associated with another account." });
 
-                // ── STEP 3
-
                 user.Email = email;
                 await _db.SaveChangesAsync();
-
-
-                // ── STEP 4
 
                 var master = await _db.EmployeeMasters
                     .FirstOrDefaultAsync(e => e.EmployeeCode != null &&
                                               e.EmployeeCode.ToLower() == empCode.ToLower());
 
-
                 if (master != null)
                 {
                     master.Email = email;
                     await _db.SaveChangesAsync();
-
                 }
-
-                // ── STEP 5
 
                 await SendSetPasswordEmail(user);
 
-
-                return Ok(new
-                {
-                    message = "OTP sent to your email."
-                });
+                return Ok(new { message = "OTP sent to your email." });
             }
             catch (Exception ex)
             {
-
                 return StatusCode(500, new
                 {
                     error = ex.Message,
                     inner = ex.InnerException?.Message,
-                    inner2 = ex.InnerException?.InnerException?.Message
                 });
             }
         }
-        // ================================================================
-        // FORGOT PASSWORD → SEND OTP
-        // ================================================================
 
-        // POST /auth/forgot-password-by-code
+        // ================================================================
+        // FORGOT PASSWORD BY CODE
+        // ================================================================
         [HttpPost("forgot-password-by-code")]
-        public async Task<IActionResult> ForgotPasswordByCode(
-            [FromBody] ForgotByCodeRequest req)
+        public async Task<IActionResult> ForgotPasswordByCode([FromBody] ForgotByCodeRequest req)
         {
-            if (string.IsNullOrWhiteSpace(req.EmployeeCode) ||
-                string.IsNullOrWhiteSpace(req.Email))
+            if (string.IsNullOrWhiteSpace(req.EmployeeCode) || string.IsNullOrWhiteSpace(req.Email))
                 return BadRequest(new { error = "Employee code and email are required." });
 
             var code = req.EmployeeCode.Trim();
             var email = req.Email.Trim().ToLower();
 
-            // ── Step 1: Find in EmployeeMaster by code ─────────────────
             var master = await _db.EmployeeMasters
                 .FirstOrDefaultAsync(e => e.EmployeeCode != null &&
                                           e.EmployeeCode.ToLower() == code.ToLower());
@@ -367,24 +343,18 @@ namespace CentralAuthApi.Controllers
             if (master.Status?.Trim().ToLower() != "active")
                 return BadRequest(new { error = "Your account is inactive." });
 
-            // ── Step 2: Check email not already taken by someone else ──
             var emailTaken = await _db.Users.AnyAsync(u =>
-                u.Email != null &&
-                u.Email.ToLower() == email &&
-                u.EmployeeId != null &&
-                u.EmployeeId.ToLower() != code.ToLower());
+                u.Email != null && u.Email.ToLower() == email &&
+                u.EmployeeId != null && u.EmployeeId.ToLower() != code.ToLower());
 
             if (emailTaken)
                 return BadRequest(new { error = "This email is already linked to another account." });
 
-            // ── Step 3: Save email to EmployeeMaster ───────────────────
             master.Email = email;
             await _db.SaveChangesAsync();
 
-            // ── Step 4: Find or create User ────────────────────────────
             var user = await _db.Users.FirstOrDefaultAsync(u =>
-                u.EmployeeId != null &&
-                u.EmployeeId.ToLower() == code.ToLower());
+                u.EmployeeId != null && u.EmployeeId.ToLower() == code.ToLower());
 
             if (user == null)
             {
@@ -394,8 +364,6 @@ namespace CentralAuthApi.Controllers
                     Email = email,
                     Username = master.EmployeeCode,
                     EmployeeId = master.EmployeeCode,
-                    Role = "User",
-                    RequestedRole = "User",
                     IsApproved = false,
                     IsPasswordSet = false,
                     PasswordHash = null,
@@ -405,12 +373,10 @@ namespace CentralAuthApi.Controllers
             }
             else
             {
-                // Update email on existing user
                 user.Email = email;
                 await _db.SaveChangesAsync();
             }
 
-            // ── Step 5: Send OTP ───────────────────────────────────────
             var sent = await SendSetPasswordEmail(user);
             if (!sent)
                 return StatusCode(500, new { error = "Failed to send OTP. Please try again." });
@@ -423,6 +389,10 @@ namespace CentralAuthApi.Controllers
             public string EmployeeCode { get; set; } = "";
             public string Email { get; set; } = "";
         }
+
+        // ================================================================
+        // FORGOT PASSWORD
+        // ================================================================
         [HttpPost("forgot-password")]
         [EnableRateLimiting("auth")]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest req)
@@ -435,27 +405,20 @@ namespace CentralAuthApi.Controllers
             var user = await _db.Users
                 .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == email);
 
-            // ── User not found in Users table ─────────────────────────────────────
             if (user == null)
             {
-                // Check EmployeeMaster by email
                 var master = await _db.EmployeeMasters
-                    .FirstOrDefaultAsync(e => e.Email != null &&
-                                              e.Email.ToLower() == email);
+                    .FirstOrDefaultAsync(e => e.Email != null && e.Email.ToLower() == email);
 
                 if (master == null)
-                    // Unknown email — silent (no info leak)
                     return Ok(new { message = "If the email exists, an OTP has been sent." });
 
-                // ── Auto-create User from EmployeeMaster ──────────────────────────
                 var newUser = new User
                 {
                     FullName = master.FullName ?? "Employee",
                     Email = master.Email,
                     Username = master.EmployeeCode,
                     EmployeeId = master.EmployeeCode,
-                    Role = "User",
-                    RequestedRole = "User",
                     IsApproved = false,
                     IsPasswordSet = false,
                     PasswordHash = null,
@@ -465,26 +428,17 @@ namespace CentralAuthApi.Controllers
                 {
                     _db.Users.Add(newUser);
                     await _db.SaveChangesAsync();
-                    _logger.LogInformation(
-                        "Auto-created User for employee {Code} via forgot-password",
-                        master.EmployeeCode);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex,
-                        "Failed to auto-create user for employee {Code}", master.EmployeeCode);
+                    _logger.LogError(ex, "Failed to auto-create user for employee {Code}", master.EmployeeCode);
                     return Ok(new { message = "If the email exists, an OTP has been sent." });
                 }
 
-                // Send OTP — newUser has no prior OTPExpiration so guard won't block
-                var sent = await SendSetPasswordEmail(newUser);
-                _logger.LogInformation(
-                    "SendSetPasswordEmail for new user {Email} returned {Sent}", email, sent);
-
+                await SendSetPasswordEmail(newUser);
                 return Ok(new { message = "If the email exists, an OTP has been sent." });
             }
 
-            // ── User exists — check resend guard ──────────────────────────────────
             if (user.OTPExpiration.HasValue)
             {
                 var now = DateTime.UtcNow;
@@ -493,23 +447,17 @@ namespace CentralAuthApi.Controllers
                 var resendAllowedAt = otpIssuedAt + _otpResendGuard;
 
                 if (otpExpiry > now && resendAllowedAt > now)
-                    return BadRequest(new
-                    {
-                        error = "An OTP was recently sent. Please wait before requesting another."
-                    });
+                    return BadRequest(new { error = "An OTP was recently sent. Please wait before requesting another." });
             }
 
-            // ── Send correct OTP type based on account state ──────────────────────
             if (!user.IsPasswordSet)
             {
-                // First-time setup — use set-password OTP email
                 var sent = await SendSetPasswordEmail(user);
                 if (!sent)
                     return StatusCode(500, new { error = "Failed to send OTP. Please try again." });
             }
             else
             {
-                // Normal forgot-password reset
                 var otp = _userService.GenerateNumericOtp(6);
                 _userService.SaveOtpForUser(user, otp, _otpLifetime);
 
@@ -558,7 +506,7 @@ namespace CentralAuthApi.Controllers
         }
 
         // ================================================================
-        // RESET PASSWORD — handles both forgot-password & first-time set
+        // RESET PASSWORD
         // ================================================================
         [HttpPost("reset-password")]
         [EnableRateLimiting("auth")]
@@ -584,8 +532,6 @@ namespace CentralAuthApi.Controllers
 
             user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword);
             user.IsPasswordSet = true;
-
-
             user.OTP = null;
             user.OTPExpiration = null;
             user.IsOtpVerified = false;
@@ -614,7 +560,6 @@ namespace CentralAuthApi.Controllers
             if (_userService.UsernameExists(request.Username))
                 return BadRequest(new { error = "Username already taken." });
 
-            // ── NEW CHECK 1: EmployeeId already linked to an existing User ────────
             if (!string.IsNullOrWhiteSpace(request.EmployeeId))
             {
                 var empIdTaken = await _db.Users.AnyAsync(u =>
@@ -627,7 +572,6 @@ namespace CentralAuthApi.Controllers
                         error = "This Employee ID is already linked to an existing account. Please log in using your employee code."
                     });
 
-                // ── NEW CHECK 2: EmployeeId exists in EmployeeMaster ─────────────
                 var existsInMaster = await _db.EmployeeMasters.AnyAsync(e =>
                     e.EmployeeCode != null &&
                     e.EmployeeCode.ToLower() == request.EmployeeId.Trim().ToLower());
@@ -639,30 +583,23 @@ namespace CentralAuthApi.Controllers
                     });
             }
 
-            // ... rest unchanged
-            var requested = (request.RequestedRole ?? "User").Trim();
-            if (!RoleService.AllowedRoles.Contains(requested, StringComparer.OrdinalIgnoreCase))
-                requested = "User";
-
-            request.RequestedRole = requested;
+            // ── Role logic REMOVED — central app doesn't assign roles ──
             var user = _userService.CreateUser(request);
 
             return Ok(new
             {
                 message = "Registration submitted. Waiting for approval.",
                 userId = user.Id,
-                requestedRole = user.RequestedRole
             });
         }
 
         // ================================================================
         // ADMIN — PENDING USERS
         // ================================================================
-
         [HttpGet("pending-users")]
-        public IActionResult GetPendingUsers()
+        public async Task<IActionResult> GetPendingUsers()
         {
-            var pending = _db.Users
+            var pending = await _db.Users
                 .Where(u => !u.IsApproved)
                 .Select(u => new
                 {
@@ -670,21 +607,24 @@ namespace CentralAuthApi.Controllers
                     u.FullName,
                     u.Email,
                     u.Username,
-                    u.RequestedRole,
-                    u.Role,
-                    u.IsApproved,
                     u.EmployeeId,
+                    u.IsApproved,
                     u.IsPasswordSet,
-                    u.RequestedApps, // NEW
+                    // Pull requested app keys from AppAccessRequests table
+                    RequestedApps = string.Join(",",
+                        _db.AppAccessRequests
+                            .Where(r => r.UserId == u.Id && r.Status == "Pending")
+                            .Select(r => r.AppKey)
+                    )
                 })
-                .ToList();
+                .ToListAsync();
 
             return Ok(pending);
         }
+
         // ================================================================
         // ADMIN — APPROVE USER
         // ================================================================
-
         [HttpPost("users/{id:int}/approve")]
         public async Task<IActionResult> ApproveUser(int id, [FromBody] ApproveUserRequestDto req)
         {
@@ -697,22 +637,14 @@ namespace CentralAuthApi.Controllers
             if (user.IsApproved)
                 return BadRequest(new { error = "User already approved." });
 
-            var roleToAssign = string.IsNullOrWhiteSpace(req?.Role)
-                ? user.RequestedRole
-                : req.Role.Trim();
-
-            if (!RoleService.AllowedRoles.Contains(roleToAssign, StringComparer.OrdinalIgnoreCase))
-                return BadRequest(new { error = "Invalid role." });
-
             user.IsApproved = true;
-            user.Role = roleToAssign;
-            user.RequestedRole = roleToAssign;
+            user.IsAdmin = req.IsAdmin;
 
-            // NEW: remove any existing app access rows and recreate
+            // Remove any existing app access rows and recreate
             var existing = _db.UserAppAccesses.Where(a => a.UserId == id);
             _db.UserAppAccesses.RemoveRange(existing);
 
-            var allApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs", "centraladmin" };
+            var allApps = ValidAppKeys.Concat(new[] { "centraladmin" }).ToArray();
             _db.UserAppAccesses.AddRange(allApps.Select(appKey => new UserAppAccess
             {
                 UserId = id,
@@ -722,22 +654,20 @@ namespace CentralAuthApi.Controllers
 
             await _db.SaveChangesAsync();
 
-            _logger.LogInformation("User {Email} approved with role {Role} and apps [{Apps}]",
-                user.Email, user.Role, string.Join(", ", req.EnabledApps));
+            _logger.LogInformation("User {Email} approved with apps [{Apps}]",
+                user.Email, string.Join(", ", req.EnabledApps));
 
             return Ok(new
             {
                 message = "User approved successfully.",
                 userId = user.Id,
-                role = user.Role,
-                enabledApps = req.EnabledApps   // echo back so Flutter can confirm
+                enabledApps = req.EnabledApps
             });
         }
 
         // ================================================================
         // ADMIN — REJECT USER
         // ================================================================
-
         [HttpPost("users/{id:int}/reject")]
         public async Task<IActionResult> RejectUser(int id)
         {
@@ -745,7 +675,7 @@ namespace CentralAuthApi.Controllers
             if (user == null)
                 return NotFound(new { error = "User not found." });
 
-            if (string.Equals(user.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+            if (user.IsAdmin)
                 return BadRequest(new { error = "Cannot reject an Admin account." });
 
             _db.Users.Remove(user);
@@ -757,7 +687,6 @@ namespace CentralAuthApi.Controllers
         // ================================================================
         // ADMIN — ALL USERS
         // ================================================================
-
         [HttpGet("admin/users")]
         public IActionResult GetAllUsers()
         {
@@ -768,12 +697,15 @@ namespace CentralAuthApi.Controllers
                     u.FullName,
                     u.Email,
                     u.Username,
-                    u.Role,
-                    u.RequestedRole,
                     u.EmployeeId,
                     u.IsApproved,
+                    u.IsAdmin,
                     u.IsOtpVerified,
-                    u.IsPasswordSet
+                    u.IsPasswordSet,
+                    EnabledApps = _db.UserAppAccesses
+                        .Where(a => a.UserId == u.Id && a.IsEnabled)
+                        .Select(a => a.AppKey)
+                        .ToList()
                 })
                 .ToList();
 
@@ -783,7 +715,6 @@ namespace CentralAuthApi.Controllers
         // ================================================================
         // ADMIN — GET USER BY ID
         // ================================================================
-
         [HttpGet("admin/users/{id:int}")]
         public IActionResult GetUserById(int id)
         {
@@ -797,15 +728,11 @@ namespace CentralAuthApi.Controllers
         // ================================================================
         // ADMIN — CREATE USER
         // ================================================================
-
         [HttpPost("admin/users")]
         public async Task<IActionResult> CreateUser([FromBody] AdminCreateUserDto req)
         {
             if (_userService.EmailExists(req.Email))
                 return BadRequest(new { error = "Email already exists." });
-
-            if (!RoleService.AllowedRoles.Contains(req.Role))
-                return BadRequest(new { error = "Invalid role." });
 
             var user = new User
             {
@@ -813,14 +740,24 @@ namespace CentralAuthApi.Controllers
                 Email = req.Email.Trim(),
                 Username = req.Username.Trim(),
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.Password),
-                Role = req.Role,
-                RequestedRole = req.Role,
                 EmployeeId = req.EmployeeId,
                 IsApproved = true,
-                IsPasswordSet = true
+                IsPasswordSet = true,
+                IsAdmin = req.IsAdmin,
             };
 
             _db.Users.Add(user);
+            await _db.SaveChangesAsync();
+
+            // Save app access rows
+            var allApps = ValidAppKeys.Concat(new[] { "centraladmin" }).ToArray();
+            var accessRows = allApps.Select(appKey => new UserAppAccess
+            {
+                UserId = user.Id,
+                AppKey = appKey,
+                IsEnabled = req.EnabledApps.Contains(appKey)
+            });
+            _db.UserAppAccesses.AddRange(accessRows);
             await _db.SaveChangesAsync();
 
             return Ok(new { message = "User created.", user.Id });
@@ -828,7 +765,7 @@ namespace CentralAuthApi.Controllers
 
         // ================================================================
         // ADMIN — UPDATE USER
-
+        // ================================================================
         [HttpPut("admin/users/{id:int}")]
         public async Task<IActionResult> UpdateUser(int id, [FromBody] AdminUpdateUserDto req)
         {
@@ -842,18 +779,26 @@ namespace CentralAuthApi.Controllers
             if (!string.IsNullOrWhiteSpace(req.FullName))
                 user.FullName = req.FullName.Trim();
 
-            if (!string.IsNullOrWhiteSpace(req.Role))
-            {
-                var role = req.Role.Trim();
-                if (!RoleService.AllowedRoles.Contains(role))
-                    return BadRequest(new { error = "Invalid role." });
-
-                user.Role = role;
-                user.RequestedRole = role;
-            }
+            if (req.IsAdmin.HasValue)
+                user.IsAdmin = req.IsAdmin.Value;
 
             if (req.IsApproved.HasValue)
                 user.IsApproved = req.IsApproved.Value;
+
+            // Update app access if provided
+            if (req.EnabledApps != null)
+            {
+                var old = _db.UserAppAccesses.Where(a => a.UserId == id);
+                _db.UserAppAccesses.RemoveRange(old);
+
+                var allApps = ValidAppKeys.Concat(new[] { "centraladmin" }).ToArray();
+                _db.UserAppAccesses.AddRange(allApps.Select(appKey => new UserAppAccess
+                {
+                    UserId = id,
+                    AppKey = appKey,
+                    IsEnabled = req.EnabledApps.Contains(appKey)
+                }));
+            }
 
             await _db.SaveChangesAsync();
             return Ok(new { message = "User updated." });
@@ -862,7 +807,6 @@ namespace CentralAuthApi.Controllers
         // ================================================================
         // ADMIN — DELETE USER
         // ================================================================
-
         [HttpDelete("admin/users/{id:int}")]
         public async Task<IActionResult> DeleteUser(int id)
         {
@@ -870,7 +814,7 @@ namespace CentralAuthApi.Controllers
             if (user == null)
                 return NotFound(new { error = "User not found." });
 
-            if (string.Equals(user.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+            if (user.IsAdmin)
                 return BadRequest(new { error = "Cannot delete admin." });
 
             _db.Users.Remove(user);
@@ -881,7 +825,6 @@ namespace CentralAuthApi.Controllers
         // ================================================================
         // ADMIN — UPDATE STATUS
         // ================================================================
-
         [HttpPatch("admin/users/{id:int}/status")]
         public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateUserStatusDto dto)
         {
@@ -897,7 +840,6 @@ namespace CentralAuthApi.Controllers
         // ================================================================
         // ADMIN REGISTER
         // ================================================================
-
         [HttpPost("admin-register")]
         public async Task<IActionResult> AdminRegister([FromBody] AdminRegisterRequest request)
         {
@@ -910,30 +852,25 @@ namespace CentralAuthApi.Controllers
             if (_userService.UsernameExists(request.Username))
                 return BadRequest(new { error = "Username already in use." });
 
-            var role = (request.Role ?? "User").Trim();
-            if (!RoleService.AllowedRoles.Contains(role, StringComparer.OrdinalIgnoreCase))
-                return BadRequest(new { error = "Invalid role." });
-
             var user = new User
             {
                 Email = request.Email.Trim(),
                 Username = request.Username.Trim(),
                 FullName = request.FullName.Trim(),
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
-                Role = role,
-                RequestedRole = role,
                 FieldName = request.FieldName?.Trim(),
                 EmployeeId = string.IsNullOrWhiteSpace(request.EmployeeId) ? null : request.EmployeeId.Trim(),
                 IsOtpVerified = false,
                 IsApproved = true,
-                IsPasswordSet = true
+                IsPasswordSet = true,
+                IsAdmin = request.IsAdmin,
             };
 
             _db.Users.Add(user);
             await _db.SaveChangesAsync();
 
-            // NEW: Save app access rows
-            var allApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs" };
+            // Save app access rows
+            var allApps = ValidAppKeys.Concat(new[] { "centraladmin" }).ToArray();
             var accessRows = allApps.Select(appKey => new UserAppAccess
             {
                 UserId = user.Id,
@@ -943,32 +880,27 @@ namespace CentralAuthApi.Controllers
             _db.UserAppAccesses.AddRange(accessRows);
             await _db.SaveChangesAsync();
 
-            return Ok(new { message = "User created successfully.", userId = user.Id, role = user.Role });
+            return Ok(new { message = "User created successfully.", userId = user.Id });
         }
 
         // ================================================================
         // PRIVATE HELPER — Send set-password OTP email
         // ================================================================
-        // Change return type to bool
         private async Task<bool> SendSetPasswordEmail(User user)
         {
             if (string.IsNullOrWhiteSpace(user.Email))
             {
-                _logger.LogWarning(
-                    "Cannot send set-password email for employee {Id} — no email on record.",
-                    user.EmployeeId);
+                _logger.LogWarning("Cannot send set-password email for employee {Id} — no email on record.", user.EmployeeId);
                 return false;
             }
 
-            // Respect resend guard
             if (user.OTPExpiration.HasValue)
             {
                 var otpIssuedAt = user.OTPExpiration.Value - _otpLifetime;
                 var resendAllowedAt = otpIssuedAt + _otpResendGuard;
                 if (user.OTPExpiration.Value > DateTime.UtcNow && resendAllowedAt > DateTime.UtcNow)
                 {
-                    _logger.LogInformation(
-                        "Resend guard active for {Email} — skipping OTP send.", user.Email);
+                    _logger.LogInformation("Resend guard active for {Email} — skipping OTP send.", user.Email);
                     return false;
                 }
             }
@@ -1003,28 +935,22 @@ namespace CentralAuthApi.Controllers
             }
         }
 
-
-
-
-
-
+        // ================================================================
+        // HEALTH CHECK
+        // ================================================================
         [HttpGet("health")]
         [AllowAnonymous]
-        [ProducesResponseType(typeof(Models.ApiResponse<object>), 200)]
-        [ProducesResponseType(typeof(Models.ApiResponse<object>), 503)]
         public async Task<IActionResult> HealthCheck()
         {
             var checks = new Dictionary<string, object>();
             var healthy = true;
 
-            // Check database connectivity
             try
             {
                 var canConnect = await _db.Database.CanConnectAsync();
                 checks["database"] = canConnect
                     ? new { status = "healthy" }
                     : new { status = "unhealthy", reason = "Cannot connect" };
-
                 if (!canConnect) healthy = false;
             }
             catch (Exception ex)
@@ -1034,12 +960,10 @@ namespace CentralAuthApi.Controllers
                 healthy = false;
             }
 
-            // Check JWT configuration
             var jwtKey = _config["Jwt:Key"];
             checks["jwt"] = !string.IsNullOrWhiteSpace(jwtKey)
                 ? new { status = "healthy" }
                 : new { status = "misconfigured", reason = "JWT Key missing" };
-
             if (string.IsNullOrWhiteSpace(jwtKey)) healthy = false;
 
             var payload = new
@@ -1054,13 +978,15 @@ namespace CentralAuthApi.Controllers
                 : StatusCode(503, Models.ApiResponse<object>.Fail("One or more health checks failed.", payload));
         }
 
-
         // ================================================================
-        // SUBMIT APP ACCESS REQUEST (after password set)
+        // REQUEST APPS (after password set, before approval)
         // ================================================================
         [HttpPost("request-apps")]
         public async Task<IActionResult> RequestApps([FromBody] RequestAppsDto req)
         {
+
+            _logger.LogInformation("request-apps called: email={Email}, apps={Apps}",
+       req.Email, string.Join(",", req.RequestedApps ?? []));
             if (string.IsNullOrWhiteSpace(req.Email))
                 return BadRequest(new { error = "Email is required." });
 
@@ -1071,22 +997,31 @@ namespace CentralAuthApi.Controllers
             if (user == null)
                 return NotFound(new { error = "User not found." });
 
-            if (user.IsApproved)
-                return BadRequest(new { error = "User already approved." });
-
-            // Validate app keys
-            var validApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs" };
             var filtered = req.RequestedApps
-                .Where(a => validApps.Contains(a.ToLower()))
+                .Where(a => ValidAppKeys.Contains(a.ToLower()))
                 .ToList();
 
-            // Save as comma-separated string
-            user.RequestedApps = string.Join(",", filtered);
-            await _db.SaveChangesAsync();
+            foreach (var appKey in filtered)
+            {
+                // avoid duplicates
+                var alreadyExists = await _db.AppAccessRequests
+                    .AnyAsync(r => r.UserId == user.Id && r.AppKey == appKey && r.Status == "Pending");
 
+                if (!alreadyExists)
+                {
+                    _db.AppAccessRequests.Add(new AppAccessRequest
+                    {
+                        UserId = user.Id,
+                        AppKey = appKey,
+                        Status = "Pending",
+                        RequestedAt = DateTime.UtcNow
+                    });
+                }
+            }
+
+            await _db.SaveChangesAsync();
             return Ok(new { message = "App access request submitted." });
         }
-
         // ================================================================
         // ADMIN — GET USER APP ACCESS
         // ================================================================
@@ -1097,10 +1032,7 @@ namespace CentralAuthApi.Controllers
                 .Where(x => x.UserId == id)
                 .ToListAsync();
 
-            var allApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs" };
-
-            // Return all apps with enabled status
-            var result = allApps.Select(appKey => new
+            var result = ValidAppKeys.Select(appKey => new
             {
                 appKey,
                 isEnabled = accesses.Any(a => a.AppKey == appKey && a.IsEnabled)
@@ -1118,11 +1050,10 @@ namespace CentralAuthApi.Controllers
             var user = await _db.Users.FindAsync(id);
             if (user == null) return NotFound(new { error = "User not found." });
 
-            // Remove existing and recreate
             var existing = _db.UserAppAccesses.Where(a => a.UserId == id);
             _db.UserAppAccesses.RemoveRange(existing);
 
-            var allApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs", "centraladmin" };
+            var allApps = ValidAppKeys.Concat(new[] { "centraladmin" }).ToArray();
             _db.UserAppAccesses.AddRange(allApps.Select(appKey => new UserAppAccess
             {
                 UserId = id,
@@ -1134,7 +1065,9 @@ namespace CentralAuthApi.Controllers
             return Ok(new { message = "App access updated." });
         }
 
-
+        // ================================================================
+        // TEST EMAIL
+        // ================================================================
         [HttpPost("test-email")]
         public async Task<IActionResult> TestEmail([FromBody] TestEmailRequest req)
         {
@@ -1149,14 +1082,9 @@ namespace CentralAuthApi.Controllers
                 {
                     error = ex.Message,
                     inner = ex.InnerException?.Message,
-                    inner2 = ex.InnerException?.InnerException?.Message,
-                    stackTrace = ex.StackTrace
                 });
             }
         }
-
-
-
 
         // ================================================================
         // USER — SUBMIT ACCESS REQUEST
@@ -1164,78 +1092,63 @@ namespace CentralAuthApi.Controllers
         [HttpPost("access-requests")]
         public async Task<IActionResult> SubmitAccessRequest([FromBody] SubmitAccessRequestDto req)
         {
-            // Manual token read — same pattern as rest of controller
-            var authHeader = Request.Headers["Authorization"].ToString();
-            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
-                return Unauthorized(new { error = "No token provided." });
-
-            var token = authHeader.Substring("Bearer ".Length).Trim();
-            int userId;
-            try
-            {
-                var handler = new JwtSecurityTokenHandler();
-                var jwtToken = handler.ReadJwtToken(token);
-                var userIdStr = jwtToken.Claims
-                    .FirstOrDefault(c => c.Type == "nameid"
-                                      || c.Type == "sub"
-                                      || c.Type == ClaimTypes.NameIdentifier)
-                    ?.Value;
-
-                if (string.IsNullOrWhiteSpace(userIdStr) || !int.TryParse(userIdStr, out userId))
-                    return Unauthorized(new { error = "Invalid token." });
-            }
-            catch
-            {
+            var userId = GetCallerUserId();
+            if (userId == null)
                 return Unauthorized(new { error = "Invalid token." });
-            }
 
-            var validApps = new[] { "hiring", "travel", "plasma", "padeye", "emailcontacts", "developerdocs" };
+            if (req.AppKeys == null || !req.AppKeys.Any())
+                return BadRequest(new { error = "At least one app must be selected." });
+
             var errors = new List<string>();
             var toInsert = new List<AppAccessRequest>();
 
-            foreach (var appKey in req.AppKeys)
+            foreach (var rawKey in req.AppKeys)
             {
-                if (!validApps.Contains(appKey.ToLower()))
+                var appKey = rawKey.ToLowerInvariant();
+
+                if (!ValidAppKeys.Contains(appKey))
                 {
-                    errors.Add($"Invalid app key: {appKey}");
+                    errors.Add($"Invalid app key: {rawKey}");
                     continue;
                 }
 
                 var alreadyHas = await _db.UserAppAccesses
                     .AnyAsync(a => a.UserId == userId && a.AppKey == appKey && a.IsEnabled);
+
                 if (alreadyHas)
                 {
-                    errors.Add($"You already have access to {appKey}.");
+                    errors.Add($"You already have access to {appKey}");
                     continue;
                 }
 
-                var pendingExists = await _db.AppAccessRequests
-                    .AnyAsync(r => r.UserId == userId && r.AppKey == appKey && r.Status == "Pending");
-                if (pendingExists)
+                var existingRequest = await _db.AppAccessRequests
+         .FirstOrDefaultAsync(r => r.UserId == userId && r.AppKey == appKey && r.Status == "Pending");
+
+                if (existingRequest != null)
                 {
-                    errors.Add($"You already have a pending request for {appKey}.");
+                    // Already pending, just skip silently — don't error
                     continue;
                 }
 
                 toInsert.Add(new AppAccessRequest
                 {
-                    UserId = userId,
-                    AppKey = appKey.ToLower(),
+                    UserId = userId.Value,
+                    AppKey = appKey,
                     Reason = req.Reason?.Trim(),
                     Status = "Pending",
-                    RequestedAt = DateTime.UtcNow,
+                    RequestedAt = DateTime.UtcNow
                 });
             }
 
             if (!toInsert.Any())
-                return BadRequest(new { error = "No valid requests to submit.", details = errors });
+                return Ok(new { message = "Requests already pending.", skipped = errors });
 
             _db.AppAccessRequests.AddRange(toInsert);
             await _db.SaveChangesAsync();
 
             return Ok(new
             {
-                message = "Request submitted successfully.",
+                message = "Request submitted successfully",
                 submitted = toInsert.Count,
                 skipped = errors
             });
@@ -1247,29 +1160,9 @@ namespace CentralAuthApi.Controllers
         [HttpGet("access-requests/my")]
         public async Task<IActionResult> GetMyRequests()
         {
-            var authHeader = Request.Headers["Authorization"].ToString();
-            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
-                return Unauthorized(new { error = "No token provided." });
-
-            var token = authHeader.Substring("Bearer ".Length).Trim();
-            int userId;
-            try
-            {
-                var handler = new JwtSecurityTokenHandler();
-                var jwtToken = handler.ReadJwtToken(token);
-                var userIdStr = jwtToken.Claims
-                    .FirstOrDefault(c => c.Type == "nameid"
-                                      || c.Type == "sub"
-                                      || c.Type == ClaimTypes.NameIdentifier)
-                    ?.Value;
-
-                if (string.IsNullOrWhiteSpace(userIdStr) || !int.TryParse(userIdStr, out userId))
-                    return Unauthorized(new { error = "Invalid token." });
-            }
-            catch
-            {
+            var userId = GetCallerUserId();
+            if (userId == null)
                 return Unauthorized(new { error = "Invalid token." });
-            }
 
             var requests = await _db.AppAccessRequests
                 .Where(r => r.UserId == userId)
@@ -1295,24 +1188,8 @@ namespace CentralAuthApi.Controllers
         [HttpGet("admin/access-requests")]
         public async Task<IActionResult> GetAllAccessRequests([FromQuery] string status = "Pending")
         {
-            // Manual admin check
-            var authHeader = Request.Headers["Authorization"].ToString();
-            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
-                return Unauthorized(new { error = "No token provided." });
-
-            var token = authHeader.Substring("Bearer ".Length).Trim();
-            try
-            {
-                var handler = new JwtSecurityTokenHandler();
-                var jwtToken = handler.ReadJwtToken(token);
-                var role = jwtToken.Claims.FirstOrDefault(c => c.Type == "role")?.Value;
-                if (role != "Admin")
-                    return Unauthorized(new { error = "Admin access required." });
-            }
-            catch
-            {
-                return Unauthorized(new { error = "Invalid token." });
-            }
+            if (!IsCallerAdmin())
+                return Unauthorized(new { error = "Admin access required." });
 
             var query = _db.AppAccessRequests
                 .Include(r => r.User)
@@ -1347,30 +1224,10 @@ namespace CentralAuthApi.Controllers
         [HttpPost("admin/access-requests/{id:int}/approve")]
         public async Task<IActionResult> ApproveAccessRequest(int id)
         {
-            var authHeader = Request.Headers["Authorization"].ToString();
-            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
-                return Unauthorized(new { error = "No token provided." });
+            if (!IsCallerAdmin())
+                return Unauthorized(new { error = "Admin access required." });
 
-            var token = authHeader.Substring("Bearer ".Length).Trim();
-            string adminEmail = "admin";
-            try
-            {
-                var handler = new JwtSecurityTokenHandler();
-                var jwtToken = handler.ReadJwtToken(token);
-                var role = jwtToken.Claims.FirstOrDefault(c => c.Type == "role")?.Value;
-                if (role != "Admin")
-                    return Unauthorized(new { error = "Admin access required." });
-
-                adminEmail = jwtToken.Claims
-                    .FirstOrDefault(c => c.Type == "email"
-                                      || c.Type == "unique_name"
-                                      || c.Type == ClaimTypes.Email)
-                    ?.Value ?? "admin";
-            }
-            catch
-            {
-                return Unauthorized(new { error = "Invalid token." });
-            }
+            var adminEmail = GetCallerEmail();
 
             var request = await _db.AppAccessRequests.FindAsync(id);
             if (request == null)
@@ -1384,8 +1241,7 @@ namespace CentralAuthApi.Controllers
             request.ReviewedBy = adminEmail;
 
             var existing = await _db.UserAppAccesses
-                .FirstOrDefaultAsync(a => a.UserId == request.UserId
-                                       && a.AppKey == request.AppKey);
+                .FirstOrDefaultAsync(a => a.UserId == request.UserId && a.AppKey == request.AppKey);
             if (existing != null)
                 existing.IsEnabled = true;
             else
@@ -1406,30 +1262,10 @@ namespace CentralAuthApi.Controllers
         [HttpPost("admin/access-requests/{id:int}/reject")]
         public async Task<IActionResult> RejectAccessRequest(int id, [FromBody] RejectAccessRequestDto? req)
         {
-            var authHeader = Request.Headers["Authorization"].ToString();
-            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
-                return Unauthorized(new { error = "No token provided." });
+            if (!IsCallerAdmin())
+                return Unauthorized(new { error = "Admin access required." });
 
-            var token = authHeader.Substring("Bearer ".Length).Trim();
-            string adminEmail = "admin";
-            try
-            {
-                var handler = new JwtSecurityTokenHandler();
-                var jwtToken = handler.ReadJwtToken(token);
-                var role = jwtToken.Claims.FirstOrDefault(c => c.Type == "role")?.Value;
-                if (role != "Admin")
-                    return Unauthorized(new { error = "Admin access required." });
-
-                adminEmail = jwtToken.Claims
-                    .FirstOrDefault(c => c.Type == "email"
-                                      || c.Type == "unique_name"
-                                      || c.Type == ClaimTypes.Email)
-                    ?.Value ?? "admin";
-            }
-            catch
-            {
-                return Unauthorized(new { error = "Invalid token." });
-            }
+            var adminEmail = GetCallerEmail();
 
             var request = await _db.AppAccessRequests.FindAsync(id);
             if (request == null)
@@ -1446,4 +1282,6 @@ namespace CentralAuthApi.Controllers
             return Ok(new { message = "Request rejected." });
         }
     }
+
+
 }

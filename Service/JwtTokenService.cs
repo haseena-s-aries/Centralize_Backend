@@ -29,17 +29,18 @@ namespace CentralAuthApi.Services
                 .ToList();
 
             var claims = new List<Claim>
-    {
-        new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-        new Claim("email",         user.Email    ?? ""),
-        new Claim("name",          user.FullName ?? ""),
-        new Claim(ClaimTypes.Role, user.Role     ?? "User"),
-        new Claim("role",          user.Role     ?? "User"),
-        new Claim(JwtRegisteredClaimNames.Iat,
-                  new DateTimeOffset(now).ToUnixTimeSeconds().ToString(),
-                  ClaimValueTypes.Integer64),
-        new Claim("enabled_apps",  string.Join(",", enabledApps)),
-    };
+            {
+                new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+                new Claim("email",         user.Email    ?? ""),
+                new Claim("name",          user.FullName ?? ""),
+                // ── Role claims REMOVED ──
+                // Central app only knows Admin vs User — no app-specific roles
+                new Claim("is_admin",      user.IsAdmin.ToString().ToLower()),
+                new Claim(JwtRegisteredClaimNames.Iat,
+                          new DateTimeOffset(now).ToUnixTimeSeconds().ToString(),
+                          ClaimValueTypes.Integer64),
+                new Claim("enabled_apps",  string.Join(",", enabledApps)),
+            };
 
             var token = new JwtSecurityToken(
                 issuer: _settings.Issuer,
