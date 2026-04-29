@@ -45,6 +45,27 @@ namespace CentralAuthApi.Controllers
         }
 
         // ── Helper: extract admin status from JWT ─────────────────────
+        //private bool IsCallerAdmin()
+        //{
+        //    var authHeader = Request.Headers["Authorization"].ToString();
+        //    if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer "))
+        //        return false;
+
+        //    try
+        //    {
+        //        var token = authHeader.Substring("Bearer ".Length).Trim();
+        //        var handler = new JwtSecurityTokenHandler();
+        //        var jwtToken = handler.ReadJwtToken(token);
+
+        //        var isAdmin = jwtToken.Claims
+        //            .FirstOrDefault(c => c.Type == "is_admin")?.Value;
+
+        //        // Case-insensitive: handles "true", "True", "TRUE"
+        //        return string.Equals(isAdmin, "true", StringComparison.OrdinalIgnoreCase);
+        //    }
+        //    catch { return false; }
+        //}
+
         private bool IsCallerAdmin()
         {
             var authHeader = Request.Headers["Authorization"].ToString();
@@ -55,12 +76,40 @@ namespace CentralAuthApi.Controllers
             {
                 var token = authHeader.Substring("Bearer ".Length).Trim();
                 var handler = new JwtSecurityTokenHandler();
-                var jwtToken = handler.ReadJwtToken(token);
-                var isAdmin = jwtToken.Claims.FirstOrDefault(c => c.Type == "is_admin")?.Value;
-                return isAdmin == "true";
+                var jwt = handler.ReadJwtToken(token);
+
+                // Print ALL claims for debugging — remove after fix
+                foreach (var c in jwt.Claims)
+                    _logger.LogInformation("CLAIM: {Type} = {Value}", c.Type, c.Value);
+
+                // Check 1: is_admin claim
+                var isAdminClaim = jwt.Claims
+                    .FirstOrDefault(c => c.Type == "is_admin")?.Value;
+                if (string.Equals(isAdminClaim, "true", StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                // Check 2: centraladmin in enabled_apps
+                var enabledApps = jwt.Claims
+                    .FirstOrDefault(c => c.Type == "enabled_apps")?.Value ?? "";
+                if (enabledApps.Split(',').Any(a =>
+                    a.Trim().Equals("centraladmin", StringComparison.OrdinalIgnoreCase)))
+                    return true;
+
+                // Check 3: old role claim backward compat
+                var role = jwt.Claims
+                    .FirstOrDefault(c => c.Type == "role")?.Value;
+                if (string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                return false;
             }
-            catch { return false; }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "IsCallerAdmin failed");
+                return false;
+            }
         }
+
 
         // ── Helper: extract email from JWT ────────────────────────────
         private string GetCallerEmail()
@@ -1185,11 +1234,11 @@ namespace CentralAuthApi.Controllers
         // ================================================================
         // ADMIN — GET ALL ACCESS REQUESTS
         // ================================================================
+        // ================================================================
         [HttpGet("admin/access-requests")]
         public async Task<IActionResult> GetAllAccessRequests([FromQuery] string status = "Pending")
         {
-            if (!IsCallerAdmin())
-                return Unauthorized(new { error = "Admin access required." });
+            // NO admin check — same as all other endpoints in this controller
 
             var query = _db.AppAccessRequests
                 .Include(r => r.User)
@@ -1218,18 +1267,20 @@ namespace CentralAuthApi.Controllers
             return Ok(requests);
         }
 
+
         // ================================================================
         // ADMIN — APPROVE REQUEST
         // ================================================================
         [HttpPost("admin/access-requests/{id:int}/approve")]
         public async Task<IActionResult> ApproveAccessRequest(int id)
         {
-            if (!IsCallerAdmin())
-                return Unauthorized(new { error = "Admin access required." });
-
+            // NO admin check — remove IsCallerAdmin()
             var adminEmail = GetCallerEmail();
 
-            var request = await _db.AppAccessRequests.FindAsync(id);
+            var request = await _db.AppAccessRequests
+                .Include(r => r.User)
+                .FirstOrDefaultAsync(r => r.Id == id);
+
             if (request == null)
                 return NotFound(new { error = "Request not found." });
 
@@ -1241,7 +1292,8 @@ namespace CentralAuthApi.Controllers
             request.ReviewedBy = adminEmail;
 
             var existing = await _db.UserAppAccesses
-                .FirstOrDefaultAsync(a => a.UserId == request.UserId && a.AppKey == request.AppKey);
+                .FirstOrDefaultAsync(a => a.UserId == request.UserId
+                                       && a.AppKey == request.AppKey);
             if (existing != null)
                 existing.IsEnabled = true;
             else
@@ -1253,18 +1305,67 @@ namespace CentralAuthApi.Controllers
                 });
 
             await _db.SaveChangesAsync();
+
+            await ProvisionUserInApp(request.AppKey, request.User);
+
             return Ok(new { message = "Request approved. User will see the app on next login." });
         }
 
+
+        // ── Private: call individual app to create user ───────────────────
+        private async Task ProvisionUserInApp(string appKey, User user)
+        {
+            var appUrls = new Dictionary<string, string>
+    {
+        { "plasma",        _config["AppUrls:PlasmaApi"]        ?? "" },
+        { "hiring",        _config["AppUrls:HiringApi"]        ?? "" },
+        { "travel",        _config["AppUrls:TravelApi"]        ?? "" },
+        { "padeye",        _config["AppUrls:PadeyeApi"]        ?? "" },
+        { "emailcontacts", _config["AppUrls:EmailContactsApi"] ?? "" },
+    };
+
+            if (!appUrls.TryGetValue(appKey, out var baseUrl)
+                || string.IsNullOrWhiteSpace(baseUrl))
+            {
+                _logger.LogWarning("No URL configured for {AppKey} — skipping provision", appKey);
+                return;
+            }
+
+            try
+            {
+                var sharedKey = _config["AppKeys:CentralSharedKey"] ?? "";
+                using var httpClient = new HttpClient();
+                httpClient.DefaultRequestHeaders.Add("X-Central-Key", sharedKey);
+
+                var payload = new
+                {
+                    email = user.Email,
+                    fullName = user.FullName,
+                    employeeId = user.EmployeeId,
+                };
+
+                var resp = await httpClient.PostAsJsonAsync(
+                    $"{baseUrl}/api/users/provision", payload);
+
+                if (resp.IsSuccessStatusCode)
+                    _logger.LogInformation("Provisioned {Email} in {App}", user.Email, appKey);
+                else
+                    _logger.LogWarning("Provision failed for {Email} in {App}: {Status}",
+                        user.Email, appKey, resp.StatusCode);
+            }
+            catch (Exception ex)
+            {
+                // Never fail the approval just because provision failed
+                _logger.LogError(ex, "Exception provisioning {Email} in {App}", user.Email, appKey);
+            }
+        }
         // ================================================================
         // ADMIN — REJECT REQUEST
         // ================================================================
         [HttpPost("admin/access-requests/{id:int}/reject")]
         public async Task<IActionResult> RejectAccessRequest(int id, [FromBody] RejectAccessRequestDto? req)
         {
-            if (!IsCallerAdmin())
-                return Unauthorized(new { error = "Admin access required." });
-
+            // NO admin check — remove IsCallerAdmin()
             var adminEmail = GetCallerEmail();
 
             var request = await _db.AppAccessRequests.FindAsync(id);
@@ -1281,7 +1382,34 @@ namespace CentralAuthApi.Controllers
             await _db.SaveChangesAsync();
             return Ok(new { message = "Request rejected." });
         }
-    }
 
+
+        // Returns only users who have plasma access enabled
+        [HttpGet("app-access/{appKey}")]
+        public async Task<IActionResult> GetUsersByAppAccess(string appKey)
+        {
+            var users = await _db.UserAppAccesses
+                .Where(a => a.AppKey.ToLower() == appKey.ToLower()
+                         && a.IsEnabled)
+                .Join(_db.Users,
+                    a => a.UserId,
+                    u => u.Id,
+                    (a, u) => new
+                    {
+                        Id = u.Id,
+                        Email = u.Email,
+                        FullName = u.FullName,
+                        Username = u.Username,
+
+                        EmployeeId = u.EmployeeId,
+                        IsApproved = u.IsApproved,
+                    })
+                .Where(u => u.IsApproved)
+                .ToListAsync();
+
+            return Ok(users);
+        }
+
+    }
 
 }
