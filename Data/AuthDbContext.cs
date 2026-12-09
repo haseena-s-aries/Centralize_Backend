@@ -16,12 +16,28 @@ namespace CentralAuthApi.Data
         public DbSet<BugComment> BugComments { get; set; }
         public DbSet<BugAttachment> BugAttachments { get; set; }
 
+        public DbSet<UserSession> UserSessions { get; set; } = null!;
+
         public DbSet<UserAppAccess> UserAppAccesses { get; set; }
         public DbSet<AppAccessRequest> AppAccessRequests { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<UserSession>(e =>
+            {
+                e.HasKey(s => s.Id);
+                e.HasOne(s => s.User)
+                 .WithMany()
+                 .HasForeignKey(s => s.UserId)
+                 .OnDelete(DeleteBehavior.Cascade); // deleting a user deletes their sessions
+                e.HasIndex(s => new { s.UserId, s.DeviceId });
+                e.HasIndex(s => s.ExpiresAtUtc);
+                // Rotation is guarded by this value: UPDATE ... WHERE TokenHash = @old.
+                // Two simultaneous refreshes cannot both rotate the same token.
+                e.Property(s => s.TokenHash).IsRequired().IsConcurrencyToken();
+            });
 
             modelBuilder.Entity<UserAppAccess>().ToTable("UserAppAccess");
             modelBuilder.Entity<AppAccessRequest>().ToTable("AppAccessRequests");

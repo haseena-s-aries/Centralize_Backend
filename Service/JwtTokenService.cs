@@ -16,7 +16,7 @@ namespace CentralAuthApi.Services
             _settings = settings.Value;
         }
 
-        public string GenerateToken(User user, List<UserAppAccess> appAccesses)
+        public string GenerateToken(User user, List<UserAppAccess> appAccesses, Guid? sessionId = null)
         {
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Key));
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -41,6 +41,10 @@ namespace CentralAuthApi.Services
               ClaimValueTypes.Integer64),
     new Claim("enabled_apps",               string.Join(",", enabledApps)),
 };
+
+            // Lets the API tell which device session a request belongs to.
+            if (sessionId.HasValue)
+                claims.Add(new Claim("sid", sessionId.Value.ToString("N")));
 
             var token = new JwtSecurityToken(
                 issuer: _settings.Issuer,
