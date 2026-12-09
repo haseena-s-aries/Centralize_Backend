@@ -1,19 +1,204 @@
 {
   "GET /auth/admin/users": [
-    { "id": 9001, "fullName": "Sample Employee One", "email": "one@example.invalid", "username": "AG00009001", "employeeId": "AG00009001", "isApproved": true, "isAdmin": false, "isOtpVerified": true, "isPasswordSet": true, "enabledApps": ["hiring"] },
-    { "id": 9002, "fullName": "Sample Employee Two", "email": "two@example.invalid", "username": "AG00009002", "employeeId": "AG00009002", "isApproved": true, "isAdmin": false, "isOtpVerified": true, "isPasswordSet": true, "enabledApps": ["travel", "developerdocs"] }
+    {
+      "id": 9001,
+      "fullName": "Sample Employee One",
+      "email": "one@example.invalid",
+      "username": "AG00009001",
+      "employeeId": "AG00009001",
+      "isApproved": true,
+      "isAdmin": false,
+      "isOtpVerified": true,
+      "isPasswordSet": true,
+      "enabledApps": [
+        "hiring"
+      ]
+    },
+    {
+      "id": 9002,
+      "fullName": "Sample Employee Two",
+      "email": "two@example.invalid",
+      "username": "AG00009002",
+      "employeeId": "AG00009002",
+      "isApproved": true,
+      "isAdmin": false,
+      "isOtpVerified": true,
+      "isPasswordSet": true,
+      "enabledApps": [
+        "travel",
+        "developerdocs"
+      ]
+    }
   ],
   "GET /auth/pending-users": [
-    { "id": 9003, "fullName": "Sample Pending User", "email": "pending@example.invalid", "username": "AG00009003", "employeeId": "AG00009003", "isApproved": false, "isPasswordSet": true, "requestedApps": "hiring,travel" }
+    {
+      "id": 9003,
+      "fullName": "Sample Pending User",
+      "email": "pending@example.invalid",
+      "username": "AG00009003",
+      "employeeId": "AG00009003",
+      "isApproved": false,
+      "isPasswordSet": true,
+      "requestedApps": "hiring,travel"
+    }
   ],
   "GET /auth/admin/access-requests": [
-    { "id": 1, "userId": 9002, "userName": "Sample Employee Two", "userEmail": "two@example.invalid", "appKey": "hiring", "reason": "Local test request", "status": "Pending", "requestedAt": "2026-01-01T09:00:00Z", "reviewedAt": null, "reviewedBy": null }
+    {
+      "id": 1,
+      "userId": 9002,
+      "userName": "Sample Employee Two",
+      "userEmail": "two@example.invalid",
+      "appKey": "hiring",
+      "reason": "Local test request",
+      "status": "Pending",
+      "requestedAt": "2026-01-01T09:00:00Z",
+      "reviewedAt": null,
+      "reviewedBy": null
+    }
   ],
-  "GET /auth/admin/users/*": { "id": 9001, "fullName": "Sample Employee One", "email": "one@example.invalid", "username": "AG00009001", "employeeId": "AG00009001", "isApproved": true, "isAdmin": false },
+  "GET /auth/admin/users/*": {
+    "id": 9001,
+    "fullName": "Sample Employee One",
+    "email": "one@example.invalid",
+    "username": "AG00009001",
+    "employeeId": "AG00009001",
+    "isApproved": true,
+    "isAdmin": false
+  },
   "GET /auth/admin/users/*/app-access": [],
   "GET /auth/roles": [],
   "GET /bug-reports": [],
   "GET /bug-reports/applications": [],
   "GET /dev-docs": [],
-  "GET /dev-docs/categories": []
+  "GET /dev-docs/categories": [],
+  "GET /software-domains": [
+    {
+      "id": 9001,
+      "softwareName": "Sample CRM",
+      "domainUrl": "https://crm.example.invalid/",
+      "storedStatus": "Active",
+      "status": "Active",
+      "expiryDate": "2028-10-01"
+    },
+    {
+      "id": 9002,
+      "softwareName": "Sample Portal",
+      "domainUrl": "https://portal.example.invalid/app/",
+      "storedStatus": "Active",
+      "status": "Expiring Soon",
+      "expiryDate": "2026-12-31"
+    },
+    {
+      "id": 9003,
+      "softwareName": "Sample Wiki",
+      "domainUrl": "https://wiki.example.invalid/",
+      "storedStatus": "Active",
+      "status": "Expired",
+      "expiryDate": "2026-06-01"
+    },
+    {
+      "id": 9004,
+      "softwareName": "Sample Archive",
+      "domainUrl": "https://archive.example.invalid/",
+      "storedStatus": "Inactive",
+      "status": "Inactive",
+      "expiryDate": null
+    }
+  ],
+  "GET /user-activity/users": [
+    {
+      "id": 9001,
+      "name": "Sample Employee One",
+      "employeeCode": "AG00009001"
+    },
+    {
+      "id": 9002,
+      "name": "Sample Employee Two",
+      "employeeCode": "AG00009002"
+    },
+    {
+      "id": 9003,
+      "name": "Sample Pending User",
+      "employeeCode": "AG00009003"
+    }
+  ],
+  "GET /user-activity/summary": {
+    "periodFromUtc": "2026-12-02T00:00:00Z",
+    "periodToUtc": "2026-12-09T23:59:59Z",
+    "trackingStartedUtc": "2026-12-03T05:30:00Z",
+    "cards": {
+      "matchingUsers": 3,
+      "successfulLogins": 9,
+      "recordedActiveSeconds": 18420,
+      "moduleVisits": 21,
+      "launchAuthorizations": 7
+    },
+    "coverageNote": "Sample data (local test account). Recorded time is foreground use of the Centralised App only; time inside external applications is not measured.",
+    "users": [
+      {
+        "userId": 9001,
+        "name": "Sample Employee One",
+        "employeeCode": "AG00009001",
+        "logins": 5,
+        "recordedSeconds": 12300,
+        "mostUsedModule": "dashboard",
+        "lastActivityUtc": "2026-12-09T08:40:00Z",
+        "coverage": "Tracked"
+      },
+      {
+        "userId": 9002,
+        "name": "Sample Employee Two",
+        "employeeCode": "AG00009002",
+        "logins": 4,
+        "recordedSeconds": 6120,
+        "mostUsedModule": "hiring",
+        "lastActivityUtc": "2026-12-08T11:05:00Z",
+        "coverage": "Partial"
+      },
+      {
+        "userId": 9003,
+        "name": "Sample Pending User",
+        "employeeCode": "AG00009003",
+        "logins": 0,
+        "recordedSeconds": 0,
+        "mostUsedModule": null,
+        "lastActivityUtc": null,
+        "coverage": "No activity"
+      }
+    ]
+  },
+  "GET /user-activity/modules": {
+    "periodFromUtc": "2026-12-02T00:00:00Z",
+    "periodToUtc": "2026-12-09T23:59:59Z",
+    "modules": [
+      {
+        "module": "dashboard",
+        "visits": 9,
+        "recordedSeconds": 11000,
+        "launchAuthorizations": 0,
+        "uniqueUsers": 2
+      },
+      {
+        "module": "hiring",
+        "visits": 6,
+        "recordedSeconds": 4200,
+        "launchAuthorizations": 4,
+        "uniqueUsers": 2
+      },
+      {
+        "module": "bugreports",
+        "visits": 4,
+        "recordedSeconds": 2100,
+        "launchAuthorizations": 0,
+        "uniqueUsers": 1
+      },
+      {
+        "module": "travel",
+        "visits": 2,
+        "recordedSeconds": 1120,
+        "launchAuthorizations": 3,
+        "uniqueUsers": 1
+      }
+    ]
+  }
 }

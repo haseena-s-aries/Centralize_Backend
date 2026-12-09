@@ -17,6 +17,8 @@ namespace CentralAuthApi.Data
         public DbSet<BugAttachment> BugAttachments { get; set; }
 
         public DbSet<UserSession> UserSessions { get; set; } = null!;
+        public DbSet<SoftwareDomain> SoftwareDomains { get; set; } = null!;
+        public DbSet<UserActivityEvent> UserActivityEvents { get; set; } = null!;
 
         public DbSet<UserAppAccess> UserAppAccesses { get; set; }
         public DbSet<AppAccessRequest> AppAccessRequests { get; set; }
@@ -37,6 +39,26 @@ namespace CentralAuthApi.Data
                 // Rotation is guarded by this value: UPDATE ... WHERE TokenHash = @old.
                 // Two simultaneous refreshes cannot both rotate the same token.
                 e.Property(s => s.TokenHash).IsRequired().IsConcurrencyToken();
+            });
+
+            modelBuilder.Entity<SoftwareDomain>(e =>
+            {
+                e.HasKey(d => d.Id);
+                e.Property(d => d.SoftwareName).IsRequired().HasMaxLength(150);
+                e.Property(d => d.DomainUrl).IsRequired().HasMaxLength(450);
+                e.Property(d => d.Status).IsRequired().HasMaxLength(20);
+                e.Property(d => d.ExpiryDate).HasColumnType("date");
+                e.HasIndex(d => d.DomainUrl).IsUnique();
+            });
+
+            modelBuilder.Entity<UserActivityEvent>(e =>
+            {
+                e.HasKey(a => a.Id);
+                e.Property(a => a.Kind).IsRequired().HasMaxLength(20);
+                e.Property(a => a.Module).HasMaxLength(60);
+                e.HasOne(a => a.User).WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Cascade);
+                e.HasIndex(a => new { a.OccurredAtUtc, a.UserId });
+                e.HasIndex(a => new { a.UserId, a.Kind });
             });
 
             modelBuilder.Entity<UserAppAccess>().ToTable("UserAppAccess");
