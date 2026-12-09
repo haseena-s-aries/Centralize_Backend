@@ -356,6 +356,49 @@ namespace CentralAuthApi.Migrations
                     b.ToTable("EmployeeMasters");
                 });
 
+            modelBuilder.Entity("CentralAuthApi.Models.SoftwareDomain", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DomainUrl")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("ExpiryDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("SoftwareName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("UpdatedByUserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DomainUrl")
+                        .IsUnique();
+
+                    b.ToTable("SoftwareDomains");
+                });
+
             modelBuilder.Entity("CentralAuthApi.Models.User", b =>
                 {
                     b.Property<int>("Id")
@@ -410,6 +453,41 @@ namespace CentralAuthApi.Migrations
                     b.HasIndex("EmployeeId");
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("CentralAuthApi.Models.UserActivityEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Module")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Seconds")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OccurredAtUtc", "UserId");
+
+                    b.HasIndex("UserId", "Kind");
+
+                    b.ToTable("UserActivityEvents");
                 });
 
             modelBuilder.Entity("CentralAuthApi.Models.UserSession", b =>
@@ -546,6 +624,17 @@ namespace CentralAuthApi.Migrations
                         .IsRequired();
 
                     b.Navigation("BugReport");
+                });
+
+            modelBuilder.Entity("CentralAuthApi.Models.UserActivityEvent", b =>
+                {
+                    b.HasOne("CentralAuthApi.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("CentralAuthApi.Models.UserSession", b =>

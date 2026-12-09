@@ -185,7 +185,10 @@ builder.Services.Configure<GzipCompressionProviderOptions>(options =>
     options.Level = CompressionLevel.Fastest;
 });
 
-builder.Services.AddAuthorization();
+builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, CentralAuthApi.Authorization.AdminHandler>();
+builder.Services.AddAuthorization(o =>
+    o.AddPolicy(CentralAuthApi.Authorization.Policies.AdminOnly,
+        p => p.RequireAuthenticatedUser().AddRequirements(new CentralAuthApi.Authorization.AdminRequirement())));
 builder.Services.AddMemoryCache();
 
 // -------------------- SWAGGER — Dev only --------------------
@@ -323,8 +326,8 @@ app.UseRouting();
 app.UseCors(app.Environment.IsDevelopment() ? "AllowAll" : "ProdCors");
 
 app.UseAuthentication();
-app.UseAuthorization();
 app.UseMiddleware<CentralAuthApi.Middleware.LocalTestIsolationMiddleware>();
+app.UseAuthorization();
 
 app.MapControllers();
 

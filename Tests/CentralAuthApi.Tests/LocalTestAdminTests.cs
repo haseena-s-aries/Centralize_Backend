@@ -233,3 +233,23 @@ public class LocalTestAdminTests
         Assert.Equal(HttpStatusCode.Unauthorized, rf.StatusCode);
     }
 }
+
+public class LocalTestNewModulesTests
+{
+    [Fact]
+    public async Task Local_test_admin_reads_isolated_sample_data_for_both_modules_and_cannot_write()
+    {
+        using var app = new LocalTestApp("Development", unreachableDb: true);   // any DB access would fail
+        var c = app.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost") });
+        var login = await c.PostAsJsonAsync("/auth/login", new { email = "AG00009999", password = LocalTestApp.Secret });
+        var tok = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+        HttpRequestMessage R(HttpMethod m, string p, object? body = null) { var r = new HttpRequestMessage(m, p); r.Headers.Authorization = new("Bearer", tok); if (body != null) r.Content = JsonContent.Create(body); return r; }
+
+        foreach (var p in new[] { "/software-domains", "/user-activity/users", "/user-activity/summary?from=2026-01-01", "/user-activity/modules" })
+            Assert.Equal(HttpStatusCode.OK, (await c.SendAsync(R(HttpMethod.Get, p))).StatusCode);
+        Assert.Contains("Sample CRM", await (await c.SendAsync(R(HttpMethod.Get, "/software-domains"))).Content.ReadAsStringAsync());
+
+        foreach (var (m, p) in new[] { (HttpMethod.Post, "/software-domains"), (HttpMethod.Put, "/software-domains/9001"), (HttpMethod.Delete, "/software-domains/9001"), (HttpMethod.Post, "/user-activity/event"), (HttpMethod.Post, "/user-activity/launch") })
+            Assert.Equal(HttpStatusCode.Forbidden, (await c.SendAsync(R(m, p, new { }))).StatusCode);
+    }
+}

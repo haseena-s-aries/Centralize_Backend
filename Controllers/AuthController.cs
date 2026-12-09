@@ -381,6 +381,15 @@ namespace CentralAuthApi.Controllers
             var (session, refreshToken) = await _sessions.CreateAsync(user, rememberMe, device, HttpContext.RequestAborted);
             var token = _tokenService.GenerateToken(user, accesses, session.Id);
 
+            // Successful sign-in (real accounts only) for the User Activity report.
+            try
+            {
+                _db.UserActivityEvents.Add(new UserActivityEvent
+                { UserId = user.Id, Kind = ActivityKinds.Login, OccurredAtUtc = DateTime.UtcNow });
+                await _db.SaveChangesAsync();
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Could not record login activity"); }
+
             var native = _cookies.IsNativeClient(Request);
             if (!native)
                 _cookies.Append(HttpContext, refreshToken, session, DateTime.UtcNow);
