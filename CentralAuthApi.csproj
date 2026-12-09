@@ -4,6 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>centralauthapi-local-test-9a1f</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,6 +13,12 @@
     <Content Remove="Tests/**" />
     <EmbeddedResource Remove="Tests/**" />
     <None Remove="Tests/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Local-test-account config + fixtures: development only, never published -->
+    <Content Update="appsettings.LocalTest.json" CopyToPublishDirectory="Never" />
+    <Content Update="LocalTest/**" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <ItemGroup>

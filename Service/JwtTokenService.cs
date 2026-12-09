@@ -16,7 +16,8 @@ namespace CentralAuthApi.Services
             _settings = settings.Value;
         }
 
-        public string GenerateToken(User user, List<UserAppAccess> appAccesses, Guid? sessionId = null)
+        public string GenerateToken(User user, List<UserAppAccess> appAccesses, Guid? sessionId = null,
+            IEnumerable<Claim>? extraClaims = null)
         {
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Key));
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -45,6 +46,8 @@ namespace CentralAuthApi.Services
             // Lets the API tell which device session a request belongs to.
             if (sessionId.HasValue)
                 claims.Add(new Claim("sid", sessionId.Value.ToString("N")));
+
+            if (extraClaims != null) claims.AddRange(extraClaims);
 
             var token = new JwtSecurityToken(
                 issuer: _settings.Issuer,
