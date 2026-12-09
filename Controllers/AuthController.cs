@@ -22,6 +22,8 @@ namespace CentralAuthApi.Controllers
         private readonly IEmailService _emailService;
         private readonly ILogger<AuthController> _logger;
         private readonly IConfiguration _config;
+        private readonly SessionService _sessions;
+        private readonly RefreshCookieService _cookies;
         private readonly TimeSpan _otpLifetime = TimeSpan.FromMinutes(10);
         private readonly TimeSpan _otpResendGuard = TimeSpan.FromMinutes(1);
 
@@ -34,8 +36,11 @@ namespace CentralAuthApi.Controllers
             JwtTokenService tokenService,
             AuthDbContext db,
             IEmailService emailService,
-            ILogger<AuthController> logger, IConfiguration config)
+            ILogger<AuthController> logger, IConfiguration config,
+            SessionService sessions, RefreshCookieService cookies)
         {
+            _sessions = sessions;
+            _cookies = cookies;
             _userService = userService;
             _tokenService = tokenService;
             _db = db;
@@ -172,7 +177,8 @@ namespace CentralAuthApi.Controllers
                                               e.EmployeeCode.ToLower() == identifier.ToLower());
 
                 if (empMaster != null)
-                    return await HandleEmployeeCodeLogin(empMaster, request.Password, request.ReturnUrl);
+                    return await HandleEmployeeCodeLogin(
+                        empMaster, request.Password, request.ReturnUrl, request.RememberMe ?? true);
 
                 var user = _userService.FindByIdentifier(identifier);
                 if (user == null)
@@ -188,15 +194,7 @@ namespace CentralAuthApi.Controllers
                     .Where(x => x.UserId == user.Id)
                     .ToListAsync();
 
-                var token = _tokenService.GenerateToken(user, accesses);
-
-                if (!string.IsNullOrWhiteSpace(request.ReturnUrl))
-                {
-                    var safeToken = Uri.EscapeDataString(token);
-                    return Ok(new { token, redirect = $"{request.ReturnUrl}?token={safeToken}" });
-                }
-
-                return Ok(new { token });
+                return await IssueLoginAsync(user, accesses, request.ReturnUrl, request.RememberMe ?? true);
             }
             catch (Exception ex)
             {
@@ -214,7 +212,7 @@ namespace CentralAuthApi.Controllers
         // EMPLOYEE CODE LOGIN
         // ================================================================
         private async Task<IActionResult> HandleEmployeeCodeLogin(
-            EmployeeMaster master, string password, string? returnUrl)
+            EmployeeMaster master, string password, string? returnUrl, bool rememberMe)
         {
             var normalizedStatus = master.Status?.Trim().ToLower();
             if (normalizedStatus != "active")
@@ -298,15 +296,212 @@ namespace CentralAuthApi.Controllers
                 return Unauthorized(new { error = "Invalid credentials." });
 
             var accesses = await _db.UserAppAccesses.Where(x => x.UserId == existingUser.Id).ToListAsync();
-            var token = _tokenService.GenerateToken(existingUser, accesses);
+            return await IssueLoginAsync(existingUser, accesses, returnUrl, rememberMe);
+        }
+
+        // ================================================================
+        // SESSION ISSUANCE — shared by both login paths
+        // ================================================================
+        private async Task<IActionResult> IssueLoginAsync(
+            User user, List<UserAppAccess> accesses, string? returnUrl, bool rememberMe)
+        {
+            var device = _cookies.BuildDeviceInfo(HttpContext);
+            var (session, refreshToken) = await _sessions.CreateAsync(user, rememberMe, device, HttpContext.RequestAborted);
+            var token = _tokenService.GenerateToken(user, accesses, session.Id);
+
+            var native = _cookies.IsNativeClient(Request);
+            if (!native)
+                _cookies.Append(HttpContext, refreshToken, session, DateTime.UtcNow);
+
+            var body = new Dictionary<string, object?>
+            {
+                ["token"] = token,
+                ["expiresIn"] = AccessTokenSeconds(),
+                ["sessionId"] = session.Id.ToString("N"),
+                ["deviceId"] = session.DeviceId,
+                ["rememberMe"] = rememberMe,
+            };
+            // Browsers get the refresh token ONLY as an HttpOnly cookie.
+            if (native) body["refreshToken"] = refreshToken;
 
             if (!string.IsNullOrWhiteSpace(returnUrl))
             {
                 var safeToken = Uri.EscapeDataString(token);
-                return Ok(new { token, redirect = $"{returnUrl}?token={safeToken}" });
+                body["redirect"] = $"{returnUrl}?token={safeToken}";
             }
 
-            return Ok(new { token });
+            NoStore();
+            return Ok(body);
+        }
+
+        private int AccessTokenSeconds() =>
+            (_config.GetValue<int?>("Jwt:ExpiryMinutes") ?? 60) * 60;
+
+        private void NoStore()
+        {
+            Response.Headers.CacheControl = "no-store";
+            Response.Headers.Pragma = "no-cache";
+        }
+
+        // ================================================================
+        // REFRESH — rotate the refresh token, return a fresh access token.
+        // Browser: token comes from the HttpOnly cookie (CSRF-guarded).
+        // Native : token comes from the JSON body.
+        // Only a 401 means "this session is over"; anything else is transient.
+        // ================================================================
+        public class RefreshRequest
+        {
+            public string? RefreshToken { get; set; }
+        }
+
+        [HttpPost("refresh")]
+        [EnableRateLimiting("refresh")]
+        public async Task<IActionResult> Refresh([FromBody] RefreshRequest? body)
+        {
+            NoStore();
+            var native = _cookies.IsNativeClient(Request);
+            string? raw;
+
+            if (native)
+            {
+                raw = body?.RefreshToken;
+            }
+            else
+            {
+                if (!_cookies.ValidateCsrf(Request, out var why))
+                {
+                    _logger.LogWarning("Refresh rejected by CSRF guard: {Reason}", why);
+                    // 403, not 401: a blocked request says nothing about the session.
+                    return StatusCode(403, new { error = "Request blocked.", code = "CSRF_FAILED" });
+                }
+                raw = _cookies.ReadCookie(Request);
+            }
+
+            if (string.IsNullOrWhiteSpace(raw))
+                return Unauthorized(new { error = "No session.", code = "NO_SESSION" });
+
+            var result = await _sessions.RefreshAsync(
+                raw, rotateOnReplay: native, _cookies.BuildDeviceInfo(HttpContext), HttpContext.RequestAborted);
+
+            if (result.Status != RefreshStatus.Ok)
+            {
+                if (!native) _cookies.Delete(HttpContext);
+                return Unauthorized(new
+                {
+                    error = result.Status switch
+                    {
+                        RefreshStatus.Expired => "Your session has expired. Please sign in again.",
+                        RefreshStatus.AccountDisabled => "Your account is disabled.",
+                        RefreshStatus.Revoked or RefreshStatus.TokenReuse => "Your session was ended. Please sign in again.",
+                        _ => "Session not found. Please sign in again.",
+                    },
+                    code = result.Status switch
+                    {
+                        RefreshStatus.Expired => "SESSION_EXPIRED",
+                        RefreshStatus.AccountDisabled => "ACCOUNT_DISABLED",
+                        RefreshStatus.Revoked or RefreshStatus.TokenReuse => "SESSION_REVOKED",
+                        _ => "SESSION_INVALID",
+                    }
+                });
+            }
+
+            var user = result.User!;
+            var session = result.Session!;
+            var token = _tokenService.GenerateToken(user, result.Accesses, session.Id);
+
+            if (result.NewRefreshToken != null && !native)
+                _cookies.Append(HttpContext, result.NewRefreshToken, session, DateTime.UtcNow);
+
+            var enabledApps = result.Accesses.Where(a => a.IsEnabled).Select(a => a.AppKey).ToList();
+            var resp = new Dictionary<string, object?>
+            {
+                ["token"] = token,
+                ["expiresIn"] = AccessTokenSeconds(),
+                ["email"] = user.Email ?? "",
+                ["enabledApps"] = enabledApps,
+                ["isAdmin"] = user.IsAdmin,
+                ["sessionId"] = session.Id.ToString("N"),
+                ["deviceId"] = session.DeviceId,
+                ["rememberMe"] = session.RememberMe,
+            };
+            if (native && result.NewRefreshToken != null) resp["refreshToken"] = result.NewRefreshToken;
+            return Ok(resp);
+        }
+
+        // ================================================================
+        // LOGOUT — the only user-initiated way to end a session.
+        // Idempotent; always clears the cookie.
+        // ================================================================
+        [HttpPost("logout")]
+        public async Task<IActionResult> Logout([FromBody] RefreshRequest? body)
+        {
+            NoStore();
+            var native = _cookies.IsNativeClient(Request);
+            if (!native && !_cookies.ValidateCsrf(Request, out _))
+                return StatusCode(403, new { error = "Request blocked.", code = "CSRF_FAILED" });
+
+            var raw = native ? body?.RefreshToken : _cookies.ReadCookie(Request);
+            if (!string.IsNullOrWhiteSpace(raw))
+                await _sessions.RevokeByTokenAsync(raw, "logout", HttpContext.RequestAborted);
+
+            if (!native) _cookies.Delete(HttpContext);
+            return Ok(new { message = "Logged out." });
+        }
+
+        // ================================================================
+        // DEVICE SESSIONS (for the signed-in user)
+        // ================================================================
+        [Authorize]
+        [HttpGet("sessions")]
+        public async Task<IActionResult> ListSessions()
+        {
+            var userId = GetCallerUserId();
+            if (userId == null) return Unauthorized();
+
+            var current = User.FindFirst("sid")?.Value;
+            var list = await _sessions.ListActiveAsync(userId.Value, HttpContext.RequestAborted);
+            return Ok(list.Select(s => new
+            {
+                id = s.Id.ToString("N"),
+                deviceId = s.DeviceId,
+                deviceName = s.DeviceName,
+                platform = s.Platform,
+                ipAddress = s.IpAddress,
+                createdAt = s.CreatedAtUtc,
+                lastUsedAt = s.LastUsedAtUtc,
+                expiresAt = s.ExpiresAtUtc,
+                rememberMe = s.RememberMe,
+                isCurrent = current != null && string.Equals(current, s.Id.ToString("N"), StringComparison.OrdinalIgnoreCase),
+            }));
+        }
+
+        [Authorize]
+        [HttpDelete("sessions/{id}")]
+        public async Task<IActionResult> RevokeSession(string id)
+        {
+            var userId = GetCallerUserId();
+            if (userId == null) return Unauthorized();
+            if (!Guid.TryParseExact(id, "N", out var sid) && !Guid.TryParse(id, out sid))
+                return BadRequest(new { error = "Invalid session id." });
+
+            var ok = await _sessions.RevokeAsync(userId.Value, sid, "revoked_by_user", HttpContext.RequestAborted);
+            return ok ? Ok(new { message = "Session revoked." }) : NotFound(new { error = "Session not found." });
+        }
+
+        [Authorize]
+        [HttpPost("logout-all")]
+        public async Task<IActionResult> LogoutAll([FromQuery] bool includeCurrent = true)
+        {
+            var userId = GetCallerUserId();
+            if (userId == null) return Unauthorized();
+
+            Guid? except = null;
+            if (!includeCurrent && Guid.TryParseExact(User.FindFirst("sid")?.Value, "N", out var cur))
+                except = cur;
+
+            var n = await _sessions.RevokeAllForUserAsync(userId.Value, "logout_all", except, HttpContext.RequestAborted);
+            if (includeCurrent && !_cookies.IsNativeClient(Request)) _cookies.Delete(HttpContext);
+            return Ok(new { message = "Sessions revoked.", count = n });
         }
 
         // ================================================================
@@ -587,6 +782,9 @@ namespace CentralAuthApi.Controllers
 
             await _db.SaveChangesAsync();
 
+            // A password reset signs the account out everywhere.
+            await _sessions.RevokeAllForUserAsync(user.Id, "password_reset");
+
             return Ok(new { message = "Password updated successfully." });
         }
 
@@ -834,6 +1032,9 @@ namespace CentralAuthApi.Controllers
             if (req.IsApproved.HasValue)
                 user.IsApproved = req.IsApproved.Value;
 
+            if (req.IsApproved == false)
+                await _sessions.RevokeAllForUserAsync(user.Id, "account_disabled");
+
             // Update app access if provided
             if (req.EnabledApps != null)
             {
@@ -883,6 +1084,8 @@ namespace CentralAuthApi.Controllers
 
             user.IsApproved = dto.IsApproved;
             await _db.SaveChangesAsync();
+            if (!dto.IsApproved)
+                await _sessions.RevokeAllForUserAsync(user.Id, "account_disabled");
             return Ok(new { message = "Status updated." });
         }
 

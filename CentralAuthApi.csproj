@@ -7,6 +7,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Test project lives in-repo but is built separately -->
+    <Compile Remove="Tests/**" />
+    <Content Remove="Tests/**" />
+    <EmbeddedResource Remove="Tests/**" />
+    <None Remove="Tests/**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
     <PackageReference Include="MailKit" Version="4.15.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.0" />
@@ -17,7 +25,12 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <!-- Keep every IdentityModel package on the SAME version. JwtBearer 8.0.0 otherwise pulls
+         JsonWebTokens/Jwt 7.0.3, which throws MissingMethodException against Tokens 8.14.0 and
+         makes every [Authorize] endpoint answer 401 to a valid token. -->
     <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.14.0" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.14.0" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.14.0" />
     <PackageReference Include="MimeKit" Version="4.15.1" />
     <PackageReference Include="Octokit" Version="14.0.0" />
 	  <PackageReference Include="Serilog.Enrichers.Environment" Version="3.0.1" />

@@ -52,6 +52,17 @@ builder.Services.AddRateLimiter(options =>
         o.QueueLimit = 0;
     });
 
+    // ✅ Refresh — per client IP, generous: every tab/device refreshes on its own
+    options.AddPolicy("refresh", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+
     // ✅ Custom 429 response
     options.OnRejected = async (context, token) =>
     {
@@ -90,6 +101,12 @@ var keyBytes = Encoding.UTF8.GetBytes(jwtSettings.Key);
 
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<JwtTokenService>();
+
+// -------------------- PERSISTENT LOGIN (refresh-token sessions) --------------------
+builder.Services.Configure<SessionSettings>(builder.Configuration.GetSection("Session"));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<SessionService>();
+builder.Services.AddScoped<RefreshCookieService>();
 
 builder.Services.Configure<EmailSettings>(
     builder.Configuration.GetSection("AppSettings:EmailSettings"));
@@ -206,15 +223,25 @@ if (swaggerEnabled)
 // -------------------- CORS --------------------
 
 
+// The refresh token travels in an HttpOnly cookie, so the browser only sends it
+// on cross-origin requests when the API answers with Access-Control-Allow-
+// Credentials: true AND a concrete (non-wildcard) Access-Control-Allow-Origin.
+// Production origins come from Cors:AllowedOrigins.
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+                     ?? Array.Empty<string>();
+
 builder.Services.AddCors(options =>
 {
+    // Development only: reflect any origin (credentials forbid the "*" wildcard).
     options.AddPolicy("AllowAll", policy =>
-        policy.AllowAnyOrigin()
+        policy.SetIsOriginAllowed(_ => true)
+              .AllowCredentials()
               .AllowAnyMethod()
               .AllowAnyHeader());
 
     options.AddPolicy("ProdCors", policy =>
-        policy.WithOrigins("https://139.5.189.155:442")
+        policy.WithOrigins(allowedOrigins)
+              .AllowCredentials()
               .AllowAnyHeader()
               .AllowAnyMethod());
 });
@@ -268,9 +295,10 @@ app.MapGet("/health", () => Results.Ok(new
     time = DateTime.UtcNow
 }));
 
-// ✅ HTTPS only in Production
+// ✅ HTTPS only in Production (+ HSTS so browsers never downgrade the cookie)
 if (!app.Environment.IsDevelopment())
 {
+    app.UseHsts();
     app.UseHttpsRedirection();
 }
 
@@ -284,3 +312,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Lets integration tests host the app (WebApplicationFactory<Program>).
+public partial class Program { }
