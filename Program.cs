@@ -18,6 +18,22 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// -------------------- LOCAL TEST ACCOUNT (Development only) --------------------
+// Config is kept apart from production settings; the password comes from .NET User Secrets.
+if (builder.Environment.IsDevelopment())
+{
+    // Slot the file in right after the other appsettings*.json so User Secrets, environment
+    // variables and the command line can still override it.
+    var json = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
+    { Path = "appsettings.LocalTest.json", Optional = true, ReloadOnChange = true };
+    json.ResolveFileProvider();
+    var idx = builder.Configuration.Sources.ToList()
+        .FindLastIndex(x => x is Microsoft.Extensions.Configuration.Json.JsonConfigurationSource) + 1;
+    ((IConfigurationBuilder)builder.Configuration).Sources.Insert(idx, json);
+}
+builder.Services.Configure<LocalTestAuthSettings>(builder.Configuration.GetSection("LocalTestAuth"));
+builder.Services.AddSingleton<LocalTestAuthService>();
+
 // -------------------- DATABASE --------------------
 
 
@@ -308,6 +324,7 @@ app.UseCors(app.Environment.IsDevelopment() ? "AllowAll" : "ProdCors");
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<CentralAuthApi.Middleware.LocalTestIsolationMiddleware>();
 
 app.MapControllers();
 

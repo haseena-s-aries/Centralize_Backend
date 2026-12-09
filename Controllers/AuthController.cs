@@ -24,6 +24,7 @@ namespace CentralAuthApi.Controllers
         private readonly IConfiguration _config;
         private readonly SessionService _sessions;
         private readonly RefreshCookieService _cookies;
+        private readonly LocalTestAuthService _localTest;
         private readonly TimeSpan _otpLifetime = TimeSpan.FromMinutes(10);
         private readonly TimeSpan _otpResendGuard = TimeSpan.FromMinutes(1);
 
@@ -37,8 +38,10 @@ namespace CentralAuthApi.Controllers
             AuthDbContext db,
             IEmailService emailService,
             ILogger<AuthController> logger, IConfiguration config,
-            SessionService sessions, RefreshCookieService cookies)
+            SessionService sessions, RefreshCookieService cookies,
+            LocalTestAuthService localTest)
         {
+            _localTest = localTest;
             _sessions = sessions;
             _cookies = cookies;
             _userService = userService;
@@ -170,6 +173,12 @@ namespace CentralAuthApi.Controllers
 
             var identifier = request.Email.Trim();
 
+            // Local test Admin: answered entirely in memory (no DB / HR / external calls). Only when the
+            // gate is open (Development + localhost + configured); otherwise it falls through and is
+            // treated like any unknown employee code.
+            if (_localTest.IsTestIdentifier(identifier) && _localTest.IsActive(HttpContext))
+                return IssueLocalTestLogin(request.Password, request.ReturnUrl, request.RememberMe ?? true);
+
             try
             {
                 var empMaster = await _db.EmployeeMasters
@@ -206,6 +215,69 @@ namespace CentralAuthApi.Controllers
                     inner = ex.InnerException?.Message,
                 });
             }
+        }
+
+        // ================================================================
+        // LOCAL TEST ADMIN LOGIN (Development + localhost only; stateless)
+        // ================================================================
+        private IActionResult IssueLocalTestLogin(string password, string? returnUrl, bool rememberMe)
+        {
+            if (!_localTest.VerifyPassword(password))
+                return Unauthorized(new { error = "Invalid credentials." });
+
+            var now = DateTime.UtcNow;
+            var refresh = _localTest.IssueRefresh(rememberMe, now);
+            var token = BuildLocalTestAccessToken();
+            var device = _cookies.BuildDeviceInfo(HttpContext);
+
+            var native = _cookies.IsNativeClient(Request);
+            if (!native) AppendLocalTestCookie(refresh, now);
+
+            var body = new Dictionary<string, object?>
+            {
+                ["token"] = token,
+                ["expiresIn"] = AccessTokenSeconds(),
+                ["sessionId"] = "localtest",
+                ["deviceId"] = device.DeviceId,
+                ["rememberMe"] = rememberMe,
+            };
+            if (native) body["refreshToken"] = refresh.Token;
+            NoStore();
+            return Ok(body);
+        }
+
+        private string BuildLocalTestAccessToken() =>
+            _tokenService.GenerateToken(_localTest.BuildUser(), _localTest.BuildAccesses(), null,
+                new[] { new Claim(LocalTestAuthService.ClaimName, "true") });
+
+        private void AppendLocalTestCookie(LocalTestAuthService.Issued r, DateTime now) =>
+            _cookies.Append(HttpContext, r.Token,
+                new UserSession { RememberMe = r.RememberMe, ExpiresAtUtc = r.ExpiresAtUtc }, now);
+
+        private IActionResult RefreshLocalTest(string raw, bool native)
+        {
+            var now = DateTime.UtcNow;
+            if (!_localTest.IsActive(HttpContext) || !_localTest.TryValidateRefresh(raw, now, out var rm, out var iat))
+            {
+                if (!native) _cookies.Delete(HttpContext);
+                return Unauthorized(new { error = "Session not found. Please sign in again.", code = "SESSION_INVALID" });
+            }
+            var next = _localTest.IssueRefresh(rm, now, iat);   // sliding; absolute max kept from original iat
+            if (!native) AppendLocalTestCookie(next, now);
+            var user = _localTest.BuildUser();
+            var resp = new Dictionary<string, object?>
+            {
+                ["token"] = BuildLocalTestAccessToken(),
+                ["expiresIn"] = AccessTokenSeconds(),
+                ["email"] = user.Email,
+                ["enabledApps"] = _localTest.BuildAccesses().Select(a => a.AppKey).ToList(),
+                ["isAdmin"] = true,
+                ["sessionId"] = "localtest",
+                ["deviceId"] = _cookies.BuildDeviceInfo(HttpContext).DeviceId,
+                ["rememberMe"] = rm,
+            };
+            if (native) resp["refreshToken"] = next.Token;
+            return Ok(resp);
         }
 
         // ================================================================
@@ -380,6 +452,9 @@ namespace CentralAuthApi.Controllers
             if (string.IsNullOrWhiteSpace(raw))
                 return Unauthorized(new { error = "No session.", code = "NO_SESSION" });
 
+            if (LocalTestAuthService.LooksLikeLocalTestToken(raw))
+                return RefreshLocalTest(raw, native);
+
             var result = await _sessions.RefreshAsync(
                 raw, rotateOnReplay: native, _cookies.BuildDeviceInfo(HttpContext), HttpContext.RequestAborted);
 
@@ -441,7 +516,7 @@ namespace CentralAuthApi.Controllers
                 return StatusCode(403, new { error = "Request blocked.", code = "CSRF_FAILED" });
 
             var raw = native ? body?.RefreshToken : _cookies.ReadCookie(Request);
-            if (!string.IsNullOrWhiteSpace(raw))
+            if (!string.IsNullOrWhiteSpace(raw) && !LocalTestAuthService.LooksLikeLocalTestToken(raw))
                 await _sessions.RevokeByTokenAsync(raw, "logout", HttpContext.RequestAborted);
 
             if (!native) _cookies.Delete(HttpContext);

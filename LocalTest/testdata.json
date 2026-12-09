@@ -1,0 +1,19 @@
+{
+  "GET /auth/admin/users": [
+    { "id": 9001, "fullName": "Sample Employee One", "email": "one@example.invalid", "username": "AG00009001", "employeeId": "AG00009001", "isApproved": true, "isAdmin": false, "isOtpVerified": true, "isPasswordSet": true, "enabledApps": ["hiring"] },
+    { "id": 9002, "fullName": "Sample Employee Two", "email": "two@example.invalid", "username": "AG00009002", "employeeId": "AG00009002", "isApproved": true, "isAdmin": false, "isOtpVerified": true, "isPasswordSet": true, "enabledApps": ["travel", "developerdocs"] }
+  ],
+  "GET /auth/pending-users": [
+    { "id": 9003, "fullName": "Sample Pending User", "email": "pending@example.invalid", "username": "AG00009003", "employeeId": "AG00009003", "isApproved": false, "isPasswordSet": true, "requestedApps": "hiring,travel" }
+  ],
+  "GET /auth/admin/access-requests": [
+    { "id": 1, "userId": 9002, "userName": "Sample Employee Two", "userEmail": "two@example.invalid", "appKey": "hiring", "reason": "Local test request", "status": "Pending", "requestedAt": "2026-01-01T09:00:00Z", "reviewedAt": null, "reviewedBy": null }
+  ],
+  "GET /auth/admin/users/*": { "id": 9001, "fullName": "Sample Employee One", "email": "one@example.invalid", "username": "AG00009001", "employeeId": "AG00009001", "isApproved": true, "isAdmin": false },
+  "GET /auth/admin/users/*/app-access": [],
+  "GET /auth/roles": [],
+  "GET /bug-reports": [],
+  "GET /bug-reports/applications": [],
+  "GET /dev-docs": [],
+  "GET /dev-docs/categories": []
+}
